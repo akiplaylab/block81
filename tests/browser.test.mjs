@@ -77,13 +77,18 @@ test('the board, retry, progression, offline play and preview isolation work in 
           assert.ok(await rainbow.evaluate((block, { stage, answer }) => {
             const bounds = block.getBoundingClientRect();
             const number = block.firstElementChild.getBoundingClientRect();
-            const fontSize = parseFloat(getComputedStyle(block).fontSize);
-            return getComputedStyle(block).backgroundImage.startsWith('linear-gradient') &&
-              (answer !== 1 || fontSize >= bounds.width * (stage === 1 ? .8 : 1.1)) &&
+            const style = getComputedStyle(block);
+            const fontSize = parseFloat(style.fontSize);
+            const stroke = parseFloat(style.webkitTextStrokeWidth) / 2;
+            const shadow = fontSize * .08;
+            const frame = parseFloat(style.getPropertyValue('--frame-width'));
+            return style.backgroundImage.startsWith('linear-gradient') &&
               Math.abs(bounds.width * stage - bounds.height * answer) < 1 &&
               bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight &&
-              number.left >= bounds.left && number.right <= bounds.right &&
-              number.top >= bounds.top && number.bottom <= bounds.bottom &&
+              number.left - stroke - bounds.left >= frame + 1 &&
+              bounds.right - number.right - stroke >= frame + 1 &&
+              number.top - stroke - bounds.top >= frame + 1 &&
+              bounds.bottom - number.bottom - stroke - shadow >= frame + 1 &&
               Math.abs(number.left + number.right - bounds.left - bounds.right) < 1 &&
               Math.abs(number.top + number.bottom - bounds.top - bounds.bottom) < 1;
           }, { stage, answer }));
@@ -223,7 +228,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
 
         const equationTop = (await equation.boundingBox()).y;
         const tileWidth = await columns.first().evaluate(column => column.getBoundingClientRect().width);
-        for (const [stage, answer] of [[1, 1], [4, 1], [9, 1], [1, 9], [5, 4], [3, 4], [9, 9]]) {
+        for (const [stage, answer] of [[1, 1], [4, 1], [9, 1], [1, 9], [5, 4], [3, 4], [6, 6], [9, 9]]) {
           await page.locator('.home-button').click();
           await page.evaluate(answer => {
             let first = true;
@@ -256,13 +261,13 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await page.waitForFunction(() => navigator.serviceWorker.controller);
         await context.setOffline(true);
         await page.reload();
-        assert.equal(await score.textContent(), '9');
+        assert.equal(await score.textContent(), '10');
         await page.locator('[data-stage="3"]').click();
         await choose(3);
         await status.filter({ hasText: 'できた！' }).waitFor();
-        assert.equal(await score.textContent(), '10');
+        assert.equal(await score.textContent(), '11');
         await page.reload();
-        assert.equal(await score.textContent(), '10');
+        assert.equal(await score.textContent(), '11');
         await context.setOffline(false);
         const preview = await context.newPage();
         await preview.goto(origin + previewPaths[0]);
@@ -299,7 +304,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.equal(await otherPreview.locator('.score strong').textContent(), '0');
         assert.ok(await otherPreview.locator('#offline-test').isVisible());
         await page.reload();
-        assert.equal(await score.textContent(), '10');
+        assert.equal(await score.textContent(), '11');
         await context.setOffline(false);
         updatedPreview = true;
         await preview.reload();
