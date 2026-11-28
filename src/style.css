@@ -37,7 +37,7 @@ main {
 .brand-blocks {
   --cell: 1.45rem;
   --gap: 4px;
-  --row-gap: 4px;
+  --column-gap: 4px;
   width: max-content;
   margin: auto;
   transform: rotate(-8deg);
@@ -65,7 +65,7 @@ main {
 .game {
   --cell: clamp(10px, min(5.4vw, 4svh), 31px);
   --gap: 2px;
-  --row-gap: 4px;
+  --column-gap: 4px;
   --choice-cell: clamp(5px, min(2.32vw, 2.25svh), 16px);
 }
 
@@ -91,7 +91,8 @@ main {
   display: grid;
   justify-content: center;
   align-content: start;
-  padding-bottom: calc(var(--overflow-rows, 0) * (var(--cell) + var(--row-gap)) + 4px);
+  padding-right: calc(var(--overflow-columns, 0) * (var(--cell) + var(--column-gap)));
+  padding-bottom: 4px;
 }
 .board {
   position: relative;
@@ -101,19 +102,19 @@ main {
   padding: 5px;
   background: #fbfdff;
 }
-.board, .placed, .choice-blocks, .brand-blocks { display: grid; row-gap: var(--row-gap); }
-.row { display: flex; gap: var(--gap); }
+.board, .placed, .choice-blocks, .brand-blocks { display: flex; gap: var(--column-gap); }
+.column { display: flex; flex-direction: column; gap: var(--gap); }
 .tile {
   display: block;
   width: var(--cell);
   height: var(--cell);
   border-radius: max(2px, calc(var(--cell) * .18));
 }
-.board > .row .tile { border: 1px dashed #6f90b0; background: #edf6ff; }
+.board > .column .tile { border: 1px dashed #6f90b0; background: #edf6ff; }
 .solid .tile { background: #4295e7; box-shadow: inset 0 -2px 0 #17345430; }
 .placed { position: absolute; top: 5px; left: 5px; transform-origin: top left; z-index: 2; }
 [data-result="correct"] .placed .tile { transition: background-color 280ms ease; }
-[data-result="correct"] .placed .row:only-child .tile:only-child {
+[data-result="correct"] .placed .column:only-child .tile:only-child {
   background-image: linear-gradient(135deg, #f36e72, #f6cb59, #58bf83, #4295e7, #a28af2);
 }
 .feedback { display: flex; justify-content: center; align-items: center; gap: .65rem; min-height: 48px; }
@@ -127,7 +128,7 @@ main {
   gap: .25rem;
 }
 .choice strong { font-size: 1.35rem; color: #145fbb; line-height: 1.1; }
-.choice-blocks { --cell: var(--choice-cell); --gap: 1px; --row-gap: 2px; }
+.choice-blocks { --cell: var(--choice-cell); --gap: 1px; --column-gap: 2px; }
 .choice[aria-disabled="true"] { cursor: default; }
 
 @media (prefers-reduced-motion: reduce) {
