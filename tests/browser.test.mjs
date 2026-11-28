@@ -54,6 +54,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       const context = await browser.newContext({ viewport, reducedMotion: viewport.width === 768 ? 'no-preference' : 'reduce' });
       try {
         const page = await context.newPage();
+        page.setDefaultTimeout(10_000);
         await page.addInitScript(() => {
           const samples = [2.5 / 9, 1.5 / 8, 1.5 / 7, 0, 0.999, 0, 0.999, 0, 0.999, 0, 0.999, 0];
           Math.random = () => samples.shift() ?? 0;
@@ -67,6 +68,37 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const answerButton = value => page.locator(`[data-choice="${value}"]`);
         const choose = value => answerButton(value).click();
         const status = page.getByRole('status');
+        const rainbow = board.locator('.rainbow-block');
+        async function checkCompletion(stage, answer) {
+          await status.filter({ hasText: 'できた！' }).waitFor();
+          assert.equal(await rainbow.textContent(), String(stage * answer));
+          assert.equal(await board.locator('.placed').count(), 0);
+          assert.equal(await page.locator('.choices').isVisible(), false);
+          assert.ok(await rainbow.evaluate((block, { stage, answer }) => {
+            const bounds = block.getBoundingClientRect();
+            const number = block.firstElementChild.getBoundingClientRect();
+            const style = getComputedStyle(block);
+            const fontSize = parseFloat(style.fontSize);
+            const stroke = parseFloat(style.webkitTextStrokeWidth) / 2;
+            const shadow = fontSize * .08;
+            const frame = parseFloat(style.getPropertyValue('--frame-width'));
+            const cell = block.parentElement.querySelector('.tile').getBoundingClientRect().width;
+            const inset = 2 * (frame + Math.max(1, Math.min(cell * .09, 3)));
+            const minWidth = fontSize * block.textContent.length * .8 + inset;
+            const minHeight = fontSize * 1.26 + inset;
+            return style.backgroundImage.startsWith('linear-gradient') &&
+              Math.abs(fontSize - cell * 1.7) < .1 &&
+              Math.abs(bounds.width - Math.max(cell * answer, minWidth)) < .25 &&
+              Math.abs(bounds.height - Math.max(cell * stage, minHeight)) < .25 &&
+              bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight &&
+              number.left - stroke - bounds.left >= frame + 1 &&
+              bounds.right - number.right - stroke >= frame + 1 &&
+              number.top - stroke - bounds.top >= frame + 1 &&
+              bounds.bottom - number.bottom - stroke - shadow >= frame + 1 &&
+              Math.abs(number.left + number.right - bounds.left - bounds.right) < 1 &&
+              Math.abs(number.top + number.bottom - bounds.top - bounds.bottom) < 1;
+          }, { stage, answer }), `${stage} × ${answer} completion size, alignment, and clearance`);
+        }
         assert.equal(await equation.textContent(), '3 × ? = 9');
         assert.equal(await board.locator(':scope > .column .tile').count(), 9);
         assert.equal(await board.locator('.placed').count(), 0);
@@ -79,6 +111,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
             placed.getAnimations().some(animation => animation.effect.getTiming().duration === 330)));
         }
         await status.filter({ hasText: 'たりない' }).waitFor();
+        assert.equal(await rainbow.isVisible(), false);
         assert.deepEqual(await page.locator('.choices').boundingBox(), choicesRect);
         assert.equal(await board.locator('.placed .tile').count(), 6);
         assert.equal(await board.locator(':scope > .column .tile').count(), 9);
@@ -87,6 +120,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.equal(await equation.textContent(), '3 × ? = 9');
         await choose(4);
         await status.filter({ hasText: 'おおい' }).waitFor();
+        assert.equal(await rainbow.isVisible(), false);
         const shiftedBoard = await board.boundingBox();
         assert.equal(shiftedBoard.y, rect.y);
         const over = await board.locator('.placed').boundingBox();
@@ -95,15 +129,13 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await page.locator('[data-choice="4"]:not([aria-disabled])').waitFor();
         assert.deepEqual(await page.locator('.choices').boundingBox(), choicesRect);
         await answerButton(3).evaluate(button => { button.click(); button.click(); });
-        await status.filter({ hasText: 'できた！' }).waitFor();
-        assert.deepEqual(await page.locator('.choices').boundingBox(), choicesRect);
+        await checkCompletion(3, 3);
         assert.equal(await equation.textContent(), '3 × 3 = 9');
         assert.equal(await score.textContent(), '1');
-        const colors = await board.locator('.placed .tile').evaluateAll(tiles =>
-          tiles.map(tile => getComputedStyle(tile).backgroundColor));
-        assert.ok(new Set(colors).size > 1);
         await page.getByRole('button', { name: 'つぎへ' }).click();
         assert.equal(await equation.textContent(), '3 × ? = 3');
+        assert.equal(await page.locator('.choices').isVisible(), true);
+        assert.equal(await rainbow.isVisible(), false);
         await page.getByRole('button', { name: 'もどる' }).click();
         await page.locator('[data-stage="9"]').click();
         assert.equal(await equation.textContent(), '9 × ? = 81');
@@ -190,14 +222,19 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await page.locator('[data-choice="5"]:not([aria-disabled])').waitFor();
         assert.deepEqual(await board.boundingBox(), compactBoard);
         await choose(3);
-        await status.filter({ hasText: 'できた！' }).waitFor();
-        assert.ok(await board.locator('.placed .column').first().evaluate(connected));
+        if (viewport.width === 768) {
+          await page.waitForFunction(() => {
+            const block = document.querySelector('.board.merging > .placed');
+            return block?.children.length === 3 && block.getAnimations().some(animation =>
+              animation.effect.getKeyframes().at(-1).columnGap === '0px');
+          });
+        }
+        await checkCompletion(4, 3);
         assert.deepEqual(await boardArea.boundingBox(), compactArea);
-        assert.deepEqual(await page.locator('.choices').boundingBox(), compactChoices);
 
         const equationTop = (await equation.boundingBox()).y;
-        const tileWidth = (await board.locator(':scope > .column .tile').first().boundingBox()).width;
-        for (const [stage, answer] of [[1, 1], [9, 1], [1, 9], [5, 4]]) {
+        const tileWidth = await columns.first().evaluate(column => column.getBoundingClientRect().width);
+        for (const [stage, answer] of [[1, 1], [4, 1], [9, 1], [1, 9], [5, 1], [5, 2], [5, 4], [3, 4], [6, 6], [9, 9]]) {
           await page.locator('.home-button').click();
           await page.evaluate(answer => {
             let first = true;
@@ -222,19 +259,21 @@ test('the board, retry, progression, offline play and preview isolation work in 
             assert.ok(await page.locator('.feedback').evaluate(element =>
               element.getBoundingClientRect().top - document.querySelector('.board').getBoundingClientRect().bottom < 8));
           }
+          await choose(answer);
+          await checkCompletion(stage, answer);
         }
 
         if (viewport.width !== 320) return;
         await page.waitForFunction(() => navigator.serviceWorker.controller);
         await context.setOffline(true);
         await page.reload();
-        assert.equal(await score.textContent(), '2');
+        assert.equal(await score.textContent(), '12');
         await page.locator('[data-stage="3"]').click();
         await choose(3);
         await status.filter({ hasText: 'できた！' }).waitFor();
-        assert.equal(await score.textContent(), '3');
+        assert.equal(await score.textContent(), '13');
         await page.reload();
-        assert.equal(await score.textContent(), '3');
+        assert.equal(await score.textContent(), '13');
         await context.setOffline(false);
         const preview = await context.newPage();
         await preview.goto(origin + previewPaths[0]);
@@ -271,7 +310,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.equal(await otherPreview.locator('.score strong').textContent(), '0');
         assert.ok(await otherPreview.locator('#offline-test').isVisible());
         await page.reload();
-        assert.equal(await score.textContent(), '3');
+        assert.equal(await score.textContent(), '13');
         await context.setOffline(false);
         updatedPreview = true;
         await preview.reload();

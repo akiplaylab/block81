@@ -93,7 +93,10 @@ function renderQuestion(stage: Factor) {
       </header>
       <h1 class="equation" tabindex="-1">${stage} × <span class="unknown">?</span> = ${product}</h1>
       <div class="board-area">
-        <div class="board" role="img" aria-label="たてに ${stage} こずつ、よこに ${answer} れつの ます。${product} こ">${blocks(stage, answer)}</div>
+        <div class="board" role="img" aria-label="たてに ${stage} こずつ、よこに ${answer} れつの ます。${product} こ" style="--rows:${stage}; --columns:${answer}; --digits:${String(product).length}">
+          ${blocks(stage, answer)}
+          <span class="rainbow-block" hidden><span>${product}</span></span>
+        </div>
       </div>
       <div class="feedback">
         <span role="status"></span>
@@ -108,6 +111,8 @@ function renderQuestion(stage: Factor) {
 
   const board = app.querySelector<HTMLElement>('.board')!;
   const boardArea = app.querySelector<HTMLElement>('.board-area')!;
+  const rainbow = board.querySelector<HTMLElement>('.rainbow-block')!;
+  const choicesPanel = app.querySelector<HTMLElement>('.choices')!;
   const buttons = [...app.querySelectorAll<HTMLButtonElement>('.choice')];
   const status = app.querySelector<HTMLElement>('[role="status"]')!;
   const next = app.querySelector<HTMLButtonElement>('.next')!;
@@ -165,13 +170,45 @@ function renderQuestion(stage: Factor) {
 
     await move(true);
     if (currentScreen !== screen) return;
-    board.dataset.result = result;
-
     if (result === 'correct') {
       recordCorrect();
-      playSuccess();
       app.querySelector('.unknown')!.textContent = String(answer);
       app.querySelector('.score strong')!.textContent = String(correct);
+      choicesPanel.hidden = true;
+      if (!reduced.matches) {
+        await placed.animate([
+          { filter: 'brightness(1)' },
+          { filter: 'brightness(1.48)' },
+          { filter: 'brightness(1)' },
+        ], 155).finished;
+        if (currentScreen !== screen) return;
+        board.classList.add('merging');
+        await placed.animate([
+          { columnGap: 'var(--column-gap)' },
+          { columnGap: '0px' },
+        ], { duration: 180, easing: 'ease-in-out', fill: 'forwards' }).finished;
+        if (currentScreen !== screen) return;
+      }
+      const mergedColumn = placed.firstElementChild!.getBoundingClientRect();
+      placed.remove();
+      board.classList.remove('merging');
+      board.classList.add('completed');
+      board.setAttribute('aria-label', `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
+      rainbow.hidden = false;
+      playSuccess();
+      if (!reduced.matches) {
+        const bounds = rainbow.getBoundingClientRect();
+        const startWidth = mergedColumn.width * answer;
+        const startHeight = mergedColumn.height;
+        const startY = mergedColumn.top + startHeight / 2 - bounds.top - bounds.height / 2;
+        await rainbow.animate([
+          { transform: `translateY(${startY}px) scale(${startWidth / bounds.width}, ${startHeight / bounds.height})` },
+          { transform: 'scale(1.10)', offset: .39 },
+          { transform: 'scale(.97)', offset: .68 },
+          { transform: 'scale(1)' },
+        ], { duration: 350, easing: 'ease-out' }).finished;
+        if (currentScreen !== screen) return;
+      }
       status.textContent = 'できた！';
       next.hidden = false;
       next.focus();
@@ -191,7 +228,6 @@ function renderQuestion(stage: Factor) {
     if (currentScreen !== screen) return;
     placed.remove();
     source.style.visibility = '';
-    delete board.dataset.result;
     status.textContent = '';
     for (const item of buttons) item.removeAttribute('aria-disabled');
     locked = false;
