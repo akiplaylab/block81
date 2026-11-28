@@ -188,17 +188,51 @@ test('the board, retry, progression, offline play and preview isolation work in 
           }
         }
 
+        for (const [product, firstSample, stage, answer, nextStage, nextAnswer] of [
+          [12, 0.625, 4, 3, 6, 2],
+          [24, 0.125, 3, 8, 8, 3],
+        ]) {
+          await page.locator('.home-button').click();
+          await page.evaluate(firstSample => {
+            const samples = [firstSample, 0, 0.999, 0.875, 0, 0.999];
+            Math.random = () => samples.shift() ?? 0;
+          }, firstSample);
+          await page.getByRole('button', { name: `${product} を つくる`, exact: true }).click();
+          const rows = board.locator(':scope > .row');
+          const assertQuestion = async (stage, answer) => {
+            assert.equal(await equation.textContent(), `${stage} × ? = ${product}`);
+            assert.equal(await rows.count(), answer);
+            assert.equal(await rows.first().locator('.tile').count(), stage);
+            assert.ok(await page.locator('.choices').evaluate(element =>
+              element.getBoundingClientRect().bottom <= innerHeight &&
+              document.documentElement.scrollWidth === innerWidth));
+          };
+          await assertQuestion(stage, answer);
+          for (const [choice, feedback] of [[1, 'たりない'], [9, 'おおい']]) {
+            await choose(choice);
+            await status.filter({ hasText: feedback }).waitFor();
+            assert.equal(await board.locator('.placed .tile').count(), stage * choice);
+            await page.locator(`[data-choice="${choice}"]:not([aria-disabled])`).waitFor();
+            assert.equal(await board.locator('.placed').count(), 0);
+          }
+          await choose(answer);
+          await status.filter({ hasText: 'できた！' }).waitFor();
+          assert.equal(await board.locator('.placed .tile').count(), product);
+          await page.getByRole('button', { name: 'つぎへ' }).click();
+          await assertQuestion(nextStage, nextAnswer);
+        }
+
         if (viewport.width !== 320) return;
         await page.waitForFunction(() => navigator.serviceWorker.controller);
         await context.setOffline(true);
         await page.reload();
-        assert.equal(await score.textContent(), '2');
+        assert.equal(await score.textContent(), '4');
         await page.locator('[data-stage="3"]').click();
         await choose(3);
         await status.filter({ hasText: 'できた！' }).waitFor();
-        assert.equal(await score.textContent(), '3');
+        assert.equal(await score.textContent(), '5');
         await page.reload();
-        assert.equal(await score.textContent(), '3');
+        assert.equal(await score.textContent(), '5');
         await context.setOffline(false);
         const preview = await context.newPage();
         await preview.goto(origin + previewPaths[0]);
@@ -235,7 +269,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.equal(await otherPreview.locator('.score strong').textContent(), '0');
         assert.ok(await otherPreview.locator('#offline-test').isVisible());
         await page.reload();
-        assert.equal(await score.textContent(), '3');
+        assert.equal(await score.textContent(), '5');
         await context.setOffline(false);
         updatedPreview = true;
         await preview.reload();

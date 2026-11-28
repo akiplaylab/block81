@@ -1,4 +1,4 @@
-import { compareAnswer, factors, makeQuestion, type Factor } from './game';
+import { compareAnswer, factors, fixedProducts, makeFixedProductQuestion, makeQuestion, type Factor, type FixedProduct, type PlayMode } from './game';
 import './style.css';
 
 const app = document.querySelector<HTMLElement>('#app')!;
@@ -72,23 +72,31 @@ function renderHome(moveFocus = false) {
       <div class="stages">
         ${factors.map(stage => `<button type="button" data-stage="${stage}" aria-label="${stage} のだん"><strong>${stage}</strong><span>のだん</span></button>`).join('')}
       </div>
+      <h2>いくつ つくる？</h2>
+      <div class="stages products">
+        ${fixedProducts.map(product => `<button type="button" data-product="${product}" aria-label="${product} を つくる"><strong>${product}</strong><span>を つくる</span></button>`).join('')}
+      </div>
       <p class="score">せいかい <strong>${correct}</strong> もん</p>
     </section>`;
   for (const button of app.querySelectorAll<HTMLButtonElement>('[data-stage]')) {
-    button.onclick = () => renderQuestion(Number(button.dataset.stage) as Factor);
+    button.onclick = () => renderQuestion({ stage: Number(button.dataset.stage) as Factor });
+  }
+  for (const button of app.querySelectorAll<HTMLButtonElement>('[data-product]')) {
+    button.onclick = () => renderQuestion({ product: Number(button.dataset.product) as FixedProduct });
   }
   if (moveFocus) app.querySelector('h1')?.focus();
 }
 
-function renderQuestion(stage: Factor) {
+function renderQuestion(mode: PlayMode) {
   const currentScreen = ++screen;
-  const { answer, product, choices } = makeQuestion(stage);
+  const question = 'product' in mode ? makeFixedProductQuestion(mode.product) : makeQuestion(mode.stage);
+  const { stage, answer, product, choices } = question;
   let locked = false;
   app.innerHTML = `
     <section class="game">
       <header>
         <button type="button" class="home-button">もどる</button>
-        <span>${stage} のだん</span>
+        <span>${'product' in mode ? `${mode.product} を つくる` : `${stage} のだん`}</span>
         <span class="score">せいかい <strong>${correct}</strong></span>
       </header>
       <h1 class="equation" tabindex="-1">${stage} × <span class="unknown">?</span> = ${product}</h1>
@@ -113,7 +121,7 @@ function renderQuestion(stage: Factor) {
   const next = app.querySelector<HTMLButtonElement>('.next')!;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   app.querySelector<HTMLButtonElement>('.home-button')!.onclick = () => renderHome(true);
-  next.onclick = () => renderQuestion(stage);
+  next.onclick = () => renderQuestion(mode);
   app.querySelector('h1')?.focus();
 
   async function select(button: HTMLButtonElement) {
