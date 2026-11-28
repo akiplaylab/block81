@@ -14,25 +14,31 @@ const mime = {
   '.svg': 'image/svg+xml',
   '.webmanifest': 'application/manifest+json',
 };
-const paths = ['/block81/test/pr-3/', '/block81/'];
+const productionPath = '/block81/';
+const previewPaths = ['/block81/test/pr-3/', '/block81/test/pr-4/'];
+const paths = [...previewPaths, productionPath];
 
 test('the board, retry, progression, offline play and preview isolation work in Chromium', async t => {
+  let updatedPreview = false;
+  let closedPreview = false;
   const server = createServer(async (request, response) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
     const mount = paths.find(path => pathname.startsWith(path));
-    if (mount) {
+    if (mount && !(mount === previewPaths[0] && closedPreview)) {
       const path = pathname.slice(mount.length) || 'index.html';
       if (/^(?:assets\/)?[\w.-]+$/.test(path)) {
-        const folder = mount === paths[0] ? 'preview/block81/test/pr-3' : 'dist';
+        const folder = mount === productionPath ? 'dist' : `preview${mount.slice(0, -1)}`;
         const data = await readFile(new URL(`../${folder}/${path}`, import.meta.url)).catch(() => undefined);
         if (data) {
           response.writeHead(200, { 'Content-Type': mime[extname(path)] ?? 'application/octet-stream' });
-          response.end(data);
+          response.end(mount === previewPaths[0] && path === 'index.html' && updatedPreview
+            ? data.toString().replace('1234567', 'fedcba9')
+            : data);
           return;
         }
       }
     }
-    response.writeHead(404).end();
+    response.writeHead(404, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Not Found</title>');
   });
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
@@ -52,7 +58,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           const samples = [2.5 / 9, 1.5 / 8, 1.5 / 7, 0, 0.999, 0, 0.999, 0, 0.999, 0, 0.999, 0];
           Math.random = () => samples.shift() ?? 0;
         });
-        await page.goto(origin + paths[1]);
+        await page.goto(origin + productionPath);
         assert.equal(await page.locator('[data-stage]').count(), 9);
         await page.locator('[data-stage="3"]').click();
         const board = page.locator('.board');
@@ -119,17 +125,49 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.equal(await score.textContent(), '2');
         await page.reload();
         assert.equal(await score.textContent(), '2');
-
         await context.setOffline(false);
         const preview = await context.newPage();
-        await preview.goto(origin + paths[0]);
+        await preview.goto(origin + previewPaths[0]);
         await preview.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.includes('/test/pr-3/'));
         assert.equal(await preview.locator('.score strong').textContent(), '0');
+        assert.match(await preview.locator('.test-banner').innerText(), /^TEST · PR #3 · 1234567$/);
+        assert.equal(await preview.locator('meta[name="robots"]').getAttribute('content'), 'noindex');
+        assert.equal(await page.locator('.test-banner, meta[name="robots"]').count(), 0);
+        await preview.evaluate(key => localStorage.setItem(key, '7'), 'block81:/block81/test/pr-3/:correct');
+
+        const otherPreview = await context.newPage();
+        await otherPreview.goto(origin + previewPaths[1]);
+        await otherPreview.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.includes('/test/pr-4/'));
+        assert.equal(await otherPreview.locator('.score strong').textContent(), '0');
+        assert.match(await otherPreview.locator('.test-banner').innerText(), /^TEST · PR #4 · abcdef1$/);
+        for (const path of paths) {
+          const url = origin + path;
+          const response = await context.request.get(url + 'manifest.webmanifest');
+          assert.ok(response.ok());
+          const manifest = await response.json();
+          for (const field of ['id', 'start_url', 'scope']) {
+            assert.equal(new URL(manifest[field], response.url()).href, url);
+          }
+        }
+        const cacheNames = await page.evaluate(() => caches.keys());
+        for (const path of paths) {
+          assert.equal(cacheNames.filter(name => name.startsWith(`block81:${path}:`)).length, 1);
+        }
         await context.setOffline(true);
         await preview.reload();
-        assert.equal(await preview.locator('.score strong').textContent(), '0');
+        assert.equal(await preview.locator('.score strong').textContent(), '7');
+        assert.ok(await preview.locator('#offline-test').isVisible());
+        await otherPreview.reload();
+        assert.equal(await otherPreview.locator('.score strong').textContent(), '0');
+        assert.ok(await otherPreview.locator('#offline-test').isVisible());
         await page.reload();
         assert.equal(await score.textContent(), '2');
+        await context.setOffline(false);
+        updatedPreview = true;
+        await preview.reload();
+        assert.match(await preview.locator('.test-banner').innerText(), /^TEST · PR #3 · fedcba9$/);
+        closedPreview = true;
+        assert.equal((await preview.reload()).status(), 404);
       } finally {
         await context.close();
       }

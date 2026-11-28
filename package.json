@@ -9,7 +9,7 @@
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/game.test.mjs",
     "test:browser": "node --test tests/browser.test.mjs",
     "build": "npm run typecheck && vite build",
-    "build:preview": "node scripts/build-preview.mjs",
+    "build:preview": "npm run typecheck && node scripts/build-preview.mjs",
     "preview": "vite preview"
   },
   "devDependencies": {
