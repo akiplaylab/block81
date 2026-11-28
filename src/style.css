@@ -8,6 +8,8 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; }
+.test-banner { padding: .25rem .5rem; text-align: center; font-size: .75rem; background: #fff1c2; }
+.test-banner + main { min-height: calc(100svh - 1.5rem); }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:focus-visible { outline: 3px solid #2860bd; outline-offset: 3px; }
 h1:focus { outline: none; }

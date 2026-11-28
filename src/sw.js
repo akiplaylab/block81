@@ -3,6 +3,19 @@ const prefix = `block81:${root.pathname}:`;
 const cacheName = prefix + version;
 const urls = new Set(files.map(path => new URL(path, root).href));
 const index = new URL('index.html', root).href;
+const isPreview = /^\/block81\/test\/pr-\d+\/$/.test(root.pathname);
+const testPath = new URL('test/', root).pathname;
+
+async function previewNavigation(request) {
+  try {
+    return await fetch(request, { cache: 'no-store' });
+  } catch {
+    const cached = await caches.match(index, { cacheName });
+    if (!cached) return Response.error();
+    const html = (await cached.text()).replace('id="offline-test" hidden', 'id="offline-test"');
+    return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+  }
+}
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -26,8 +39,13 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== root.origin) return;
+  if (!isPreview && url.pathname.startsWith(testPath)) return;
   const isHome = request.mode === 'navigate' &&
     (url.pathname === root.pathname || url.pathname === new URL(index).pathname);
+  if (isPreview && isHome) {
+    event.respondWith(previewNavigation(request));
+    return;
+  }
   const key = isHome ? index : url.href;
   if (!urls.has(key)) return;
   event.respondWith(caches.open(cacheName).then(cache =>

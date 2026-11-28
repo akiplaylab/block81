@@ -3,20 +3,22 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
-let base;
-
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: '/block81/',
   plugins: [{
     name: 'block81-offline',
     apply: 'build',
-    configResolved(config) {
-      base = config.base;
-    },
     transformIndexHtml() {
-      if (base.includes('/test/')) {
-        return [{ tag: 'meta', attrs: { name: 'robots', content: 'noindex' }, injectTo: 'head' }];
-      }
+      if (mode !== 'pages-test') return;
+      return [
+        { tag: 'meta', attrs: { name: 'robots', content: 'noindex' }, injectTo: 'head' },
+        {
+          tag: 'aside',
+          attrs: { class: 'test-banner' },
+          children: `TEST · ${process.env.BLOCK81_PREVIEW_LABEL ?? 'ローカルビルド'}<span id="offline-test" hidden> · オフライン保存版</span>`,
+          injectTo: 'body-prepend',
+        },
+      ];
     },
     async writeBundle(options) {
       const directory = resolve(options.dir);
@@ -34,4 +36,4 @@ export default defineConfig({
         `const files = ${JSON.stringify(paths)};\nconst version = ${JSON.stringify(version)};\n${worker}`);
     },
   }],
-});
+}));
