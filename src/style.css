@@ -91,7 +91,7 @@ main {
   display: grid;
   justify-content: center;
   align-content: start;
-  padding-bottom: calc(var(--overflow-rows) * (var(--cell) + var(--row-gap)) + 4px);
+  padding-bottom: calc(var(--overflow-rows, 0) * (var(--cell) + var(--row-gap)) + 4px);
 }
 .board {
   position: relative;

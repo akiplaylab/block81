@@ -91,8 +91,9 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const over = await board.locator('.placed').boundingBox();
         assert.ok(over.y + over.height > rect.y + rect.height);
         assert.ok(over.y + over.height < (await page.locator('.feedback').boundingBox()).y);
-        assert.deepEqual(await page.locator('.choices').boundingBox(), choicesRect);
+        assert.ok((await page.locator('.choices').boundingBox()).y > choicesRect.y);
         await page.locator('[data-choice="4"]:not([aria-disabled])').waitFor();
+        assert.deepEqual(await page.locator('.choices').boundingBox(), choicesRect);
         await answerButton(3).evaluate(button => { button.click(); button.click(); });
         await status.filter({ hasText: 'できた！' }).waitFor();
         assert.deepEqual(await page.locator('.choices').boundingBox(), choicesRect);
@@ -119,6 +120,46 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const maxOverflow = await board.locator('.placed').boundingBox();
         assert.ok(maxOverflow.y + maxOverflow.height < (await page.locator('.feedback').boundingBox()).y);
 
+        await page.locator('.home-button').click();
+        await page.evaluate(() => {
+          const samples = [2.5 / 9, 3.5 / 8, 0.999];
+          Math.random = () => samples.shift() ?? 0;
+        });
+        await page.locator('[data-stage="4"]').click();
+        assert.equal(await equation.textContent(), '4 × ? = 12');
+        const boardArea = page.locator('.board-area');
+        const compactChoices = await page.locator('.choices').boundingBox();
+        const compactArea = await boardArea.boundingBox();
+        const compactBoard = await board.boundingBox();
+        assert.ok(compactArea.height - compactBoard.height < 8);
+        const rows = board.locator(':scope > .row');
+        const rowPitch = (await rows.nth(1).boundingBox()).y - (await rows.first().boundingBox()).y;
+        for (const choice of [5, 9]) {
+          await choose(choice);
+          if (viewport.width === 768) {
+            assert.ok(await boardArea.evaluate(area => {
+              const [space] = area.getAnimations();
+              const [block] = area.querySelector('.placed').getAnimations();
+              return space.startTime === block.startTime &&
+                space.effect.getTiming().duration === block.effect.getTiming().duration &&
+                space.effect.getTiming().easing === block.effect.getTiming().easing;
+            }));
+          }
+          await status.filter({ hasText: 'おおい' }).waitFor();
+          const expansion = (choice - 3) * rowPitch;
+          assert.ok(Math.abs((await boardArea.boundingBox()).height - compactArea.height - expansion) < 1);
+          assert.ok(Math.abs((await page.locator('.choices').boundingBox()).y - compactChoices.y - expansion) < 1);
+          const placed = await board.locator('.placed').boundingBox();
+          assert.ok(placed.y + placed.height < (await page.locator('.feedback').boundingBox()).y);
+          await page.locator(`[data-choice="${choice}"]:not([aria-disabled])`).waitFor();
+          assert.deepEqual(await boardArea.boundingBox(), compactArea);
+          assert.deepEqual(await page.locator('.choices').boundingBox(), compactChoices);
+        }
+        await choose(3);
+        await status.filter({ hasText: 'できた！' }).waitFor();
+        assert.deepEqual(await boardArea.boundingBox(), compactArea);
+        assert.deepEqual(await page.locator('.choices').boundingBox(), compactChoices);
+
         const equationTop = (await equation.boundingBox()).y;
         const tileWidth = (await board.locator(':scope > .row .tile').first().boundingBox()).width;
         for (const [stage, answer] of [[1, 1], [9, 1], [1, 9], [5, 4]]) {
@@ -144,8 +185,6 @@ test('the board, retry, progression, offline play and preview isolation work in 
           if (stage === 5) {
             assert.ok(await page.locator('.feedback').evaluate(element =>
               element.getBoundingClientRect().top - document.querySelector('.board').getBoundingClientRect().bottom < 8));
-            await choose(4);
-            await status.filter({ hasText: 'できた！' }).waitFor();
           }
         }
 
