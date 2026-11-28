@@ -91,7 +91,7 @@ main {
   display: grid;
   justify-content: center;
   align-content: start;
-  height: calc(var(--cell) * 9 + var(--row-gap) * 8 + 18px);
+  padding-bottom: calc(var(--overflow-rows) * (var(--cell) + var(--row-gap)) + 4px);
 }
 .board {
   position: relative;
@@ -124,7 +124,6 @@ main {
   flex-direction: column;
   align-items: center;
   padding: .35rem 2px .55rem;
-  min-height: calc(var(--choice-cell) * 9 + 52px);
   gap: .25rem;
 }
 .choice strong { font-size: 1.35rem; color: #145fbb; line-height: 1.1; }

@@ -83,6 +83,7 @@ function renderHome(moveFocus = false) {
 function renderQuestion(stage: Factor) {
   const currentScreen = ++screen;
   const { answer, product, choices } = makeQuestion(stage);
+  const overflowRows = Math.max(...choices) - answer;
   let locked = false;
   app.innerHTML = `
     <section class="game">
@@ -92,7 +93,7 @@ function renderQuestion(stage: Factor) {
         <span class="score">せいかい <strong>${correct}</strong></span>
       </header>
       <h1 class="equation" tabindex="-1">${stage} × <span class="unknown">?</span> = ${product}</h1>
-      <div class="board-area">
+      <div class="board-area" style="--overflow-rows:${overflowRows}">
         <div class="board" role="img" aria-label="${stage} こずつ、${answer} だんの ます。${product} こ">${blocks(stage, answer)}</div>
       </div>
       <div class="feedback">
