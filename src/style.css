@@ -1,0 +1,134 @@
+:root {
+  font-family: system-ui, "Hiragino Maru Gothic ProN", "Yu Gothic", sans-serif;
+  color: #173454;
+  background: #eef8ff;
+  font-weight: 650;
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 3px solid #2860bd; outline-offset: 3px; }
+h1:focus { outline: none; }
+
+main {
+  min-height: 100svh;
+  display: grid;
+  justify-items: center;
+  background: radial-gradient(ellipse at top, #fff 0%, transparent 70%);
+}
+
+.home, .game {
+  width: min(100%, 42rem);
+  padding: clamp(.55rem, 2.5vw, 1.35rem);
+  text-align: center;
+}
+
+.home { align-self: center; padding-block: 2rem; }
+.home h1 { font-size: clamp(2.1rem, 8vw, 4.5rem); margin: .35rem 0 0; }
+.home h1 span { color: #145fbb; }
+.home h2 { font-size: 1.2rem; margin: 1.6rem 0 .7rem; }
+.home p { margin: .55rem 0; }
+.home .score { margin-top: 1.15rem; }
+
+.brand-blocks {
+  --cell: 1.45rem;
+  --gap: 4px;
+  --row-gap: 4px;
+  width: max-content;
+  margin: auto;
+  transform: rotate(-8deg);
+}
+
+.brand-blocks .tile, [data-result="correct"] .placed .tile {
+  background: hsl(var(--hue) 80% 62%);
+  box-shadow: inset 0 -3px 0 #17345425;
+}
+
+.stages, .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(5px, 2vw, 12px); }
+.stages { max-width: 26rem; margin: auto; }
+.stages button, .choice {
+  background: white;
+  border: 1px solid #b9d8f1;
+  border-radius: 1rem;
+  box-shadow: 0 4px 0 #c8e2f5;
+}
+
+.stages button { min-height: 75px; display: grid; place-content: center; }
+.stages strong { font-size: 1.8rem; line-height: 1.1; color: #145fbb; }
+.stages button:hover, .choice:hover { background: #f5faff; border-color: #76afe5; }
+.score { color: #33577c; font-size: .875rem; }
+
+.game {
+  --cell: clamp(10px, min(5.4vw, 4svh), 31px);
+  --gap: 2px;
+  --row-gap: 4px;
+  --choice-cell: clamp(5px, min(2.32vw, 2.25svh), 16px);
+}
+
+.game header { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: .3rem; }
+.game header .score { justify-self: end; }
+.home-button, .next {
+  border: 1px solid #a6c8e8;
+  border-radius: .8rem;
+  background: white;
+  min-height: 44px;
+  padding: .25rem .8rem;
+}
+.home-button { justify-self: start; }
+.equation {
+  margin: .55rem 0;
+  font-size: clamp(1.9rem, 8vw, 3.6rem);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.unknown { display: inline-block; min-width: 1.15em; border-radius: .25em; background: #dceeff; color: #145fbb; }
+
+.board-area {
+  display: grid;
+  justify-content: center;
+  align-content: start;
+  height: calc(var(--cell) * 9 + var(--row-gap) * 8 + 18px);
+}
+.board {
+  position: relative;
+  justify-self: center;
+  border: 2px solid #8baac7;
+  border-radius: 9px;
+  padding: 5px;
+  background: #fbfdff;
+}
+.board, .placed, .choice-blocks, .brand-blocks { display: grid; row-gap: var(--row-gap); }
+.row { display: flex; gap: var(--gap); }
+.tile {
+  display: block;
+  width: var(--cell);
+  height: var(--cell);
+  border-radius: max(2px, calc(var(--cell) * .18));
+}
+.board > .row .tile { border: 1px dashed #6f90b0; background: #edf6ff; }
+.solid .tile { background: #4295e7; box-shadow: inset 0 -2px 0 #17345430; }
+.placed { position: absolute; top: 5px; left: 5px; transform-origin: top left; z-index: 2; }
+[data-result="correct"] .placed .tile { transition: background-color 280ms ease; }
+[data-result="correct"] .placed .row:only-child .tile:only-child {
+  background-image: linear-gradient(135deg, #f36e72, #f6cb59, #58bf83, #4295e7, #a28af2);
+}
+.feedback { display: flex; justify-content: center; align-items: center; gap: .65rem; min-height: 48px; }
+.feedback [role="status"] { font-size: 1.15rem; }
+.next { background: #145fbb; color: white; border-color: #145fbb; }
+.choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: .35rem 2px .55rem;
+  min-height: calc(var(--choice-cell) * 9 + 52px);
+  gap: .25rem;
+}
+.choice strong { font-size: 1.35rem; color: #145fbb; line-height: 1.1; }
+.choice-blocks { --cell: var(--choice-cell); --gap: 1px; --row-gap: 2px; }
+.choice[aria-disabled="true"] { cursor: default; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-result="correct"] .placed .tile { transition: none; }
+}

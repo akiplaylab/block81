@@ -1,0 +1,185 @@
+import { compareAnswer, factors, makeQuestion, type Factor } from './game';
+import './style.css';
+
+const app = document.querySelector<HTMLElement>('#app')!;
+const base = import.meta.env.BASE_URL;
+const storageKey = `block81:${base}:correct`;
+let correct = readCorrect();
+let screen = 0;
+let audio: AudioContext | undefined;
+
+function prepareSound() {
+  try {
+    audio ??= new AudioContext();
+    if (audio.state === 'suspended') void audio.resume().catch(() => undefined);
+  } catch {
+    return;
+  }
+}
+
+function playSuccess() {
+  if (!audio || audio.state !== 'running') return;
+  const context = audio;
+  const start = context.currentTime;
+  [587.33, 739.99, 880].forEach((frequency, index) => {
+    const at = start + index * 0.075;
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    tone.frequency.value = frequency;
+    volume.gain.setValueAtTime(0, at);
+    volume.gain.linearRampToValueAtTime(0.09, at + 0.012);
+    volume.gain.linearRampToValueAtTime(0, at + 0.15);
+    tone.connect(volume).connect(context.destination);
+    tone.start(at);
+    tone.stop(at + 0.15);
+  });
+}
+
+function readCorrect() {
+  try {
+    const saved = Number(localStorage.getItem(storageKey));
+    if (Number.isSafeInteger(saved) && saved >= 0) return saved;
+  } catch {
+    return 0;
+  }
+  return 0;
+}
+
+function recordCorrect() {
+  correct = Math.max(correct, readCorrect()) + 1;
+  try {
+    localStorage.setItem(storageKey, String(correct));
+  } catch {
+    return;
+  }
+}
+
+function blocks(columns: number, rows: number) {
+  return Array.from({ length: rows }, (_, row) =>
+    `<span class="row">${Array.from({ length: columns }, (_, column) =>
+      `<span class="tile" style="--hue:${(row + column) * 32}"></span>`).join('')}</span>`
+  ).join('');
+}
+
+function renderHome(moveFocus = false) {
+  screen++;
+  app.innerHTML = `
+    <section class="home">
+      <div class="brand-blocks" aria-hidden="true">${blocks(3, 2)}</div>
+      <h1 tabindex="-1">ブロック <span>81</span></h1>
+      <p>ブロックを ならべて、くくを おぼえよう</p>
+      <h2>どの だんで あそぶ？</h2>
+      <div class="stages">
+        ${factors.map(stage => `<button type="button" data-stage="${stage}" aria-label="${stage} のだん"><strong>${stage}</strong><span>のだん</span></button>`).join('')}
+      </div>
+      <p class="score">せいかい <strong>${correct}</strong> もん</p>
+    </section>`;
+  for (const button of app.querySelectorAll<HTMLButtonElement>('[data-stage]')) {
+    button.onclick = () => renderQuestion(Number(button.dataset.stage) as Factor);
+  }
+  if (moveFocus) app.querySelector('h1')?.focus();
+}
+
+function renderQuestion(stage: Factor) {
+  const currentScreen = ++screen;
+  const { answer, product, choices } = makeQuestion(stage);
+  let locked = false;
+  app.innerHTML = `
+    <section class="game">
+      <header>
+        <button type="button" class="home-button">もどる</button>
+        <span>${stage} のだん</span>
+        <span class="score">せいかい <strong>${correct}</strong></span>
+      </header>
+      <h1 class="equation" tabindex="-1">${stage} × <span class="unknown">?</span> = ${product}</h1>
+      <div class="board-area">
+        <div class="board" role="img" aria-label="${stage} こずつ、${answer} だんの ます。${product} こ">${blocks(stage, answer)}</div>
+      </div>
+      <div class="feedback">
+        <span role="status"></span>
+        <button type="button" class="next" hidden>つぎへ</button>
+      </div>
+      <div class="choices" aria-label="こたえ">
+        ${choices.map(choice => `<button type="button" class="choice" data-choice="${choice}" aria-label="${choice} まとまり">
+          <strong>${choice}</strong><span class="choice-blocks solid" aria-hidden="true">${blocks(stage, choice)}</span>
+        </button>`).join('')}
+      </div>
+    </section>`;
+
+  const board = app.querySelector<HTMLElement>('.board')!;
+  const buttons = [...app.querySelectorAll<HTMLButtonElement>('.choice')];
+  const status = app.querySelector<HTMLElement>('[role="status"]')!;
+  const next = app.querySelector<HTMLButtonElement>('.next')!;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  app.querySelector<HTMLButtonElement>('.home-button')!.onclick = () => renderHome(true);
+  next.onclick = () => renderQuestion(stage);
+  app.querySelector('h1')?.focus();
+
+  async function select(button: HTMLButtonElement) {
+    if (locked) return;
+    locked = true;
+    prepareSound();
+    for (const item of buttons) item.setAttribute('aria-disabled', 'true');
+
+    const choice = Number(button.dataset.choice) as Factor;
+    const result = compareAnswer(choice, answer);
+    const source = button.querySelector<HTMLElement>('.choice-blocks')!;
+    const placed = source.cloneNode(true) as HTMLElement;
+    placed.className = 'placed solid';
+    board.append(placed);
+    source.style.visibility = 'hidden';
+
+    function offset() {
+      const from = source.getBoundingClientRect();
+      const to = placed.getBoundingClientRect();
+      return `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`;
+    }
+
+    async function move(from: string, to: string) {
+      await placed.animate([{ transform: from }, { transform: to }], {
+        duration: reduced.matches ? 0 : 330,
+        easing: 'ease-in-out',
+      }).finished;
+    }
+
+    await move(offset(), 'none');
+    if (currentScreen !== screen) return;
+    board.dataset.result = result;
+
+    if (result === 'correct') {
+      recordCorrect();
+      playSuccess();
+      app.querySelector('.unknown')!.textContent = String(answer);
+      app.querySelector('.score strong')!.textContent = String(correct);
+      status.textContent = 'できた！';
+      next.hidden = false;
+      next.focus();
+      return;
+    }
+
+    status.textContent = result === 'short' ? 'たりない' : 'おおい';
+    const shake = reduced.matches ? 0 : 4;
+    await placed.animate(
+      [{ transform: 'translateX(0)' }, { transform: `translateX(-${shake}px)`, offset: 0.08 },
+        { transform: `translateX(${shake}px)`, offset: 0.16 }, { transform: 'translateX(0)', offset: 0.25 },
+        { transform: 'translateX(0)' }],
+      { duration: 950 }
+    ).finished;
+    if (currentScreen !== screen) return;
+    await move('none', offset());
+    if (currentScreen !== screen) return;
+    placed.remove();
+    source.style.visibility = '';
+    delete board.dataset.result;
+    status.textContent = '';
+    for (const item of buttons) item.removeAttribute('aria-disabled');
+    locked = false;
+  }
+
+  for (const button of buttons) button.onclick = () => void select(button);
+}
+
+renderHome();
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(console.error);
+}
