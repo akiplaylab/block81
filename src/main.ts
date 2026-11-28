@@ -107,6 +107,7 @@ function renderQuestion(stage: Factor) {
     </section>`;
 
   const board = app.querySelector<HTMLElement>('.board')!;
+  const boardArea = app.querySelector<HTMLElement>('.board-area')!;
   const buttons = [...app.querySelectorAll<HTMLButtonElement>('.choice')];
   const status = app.querySelector<HTMLElement>('[role="status"]')!;
   const next = app.querySelector<HTMLButtonElement>('.next')!;
@@ -123,6 +124,7 @@ function renderQuestion(stage: Factor) {
 
     const choice = Number(button.dataset.choice) as Factor;
     const result = compareAnswer(choice, answer);
+    const overflowRows = Math.max(0, choice - answer);
     const source = button.querySelector<HTMLElement>('.choice-blocks')!;
     const placed = source.cloneNode(true) as HTMLElement;
     placed.className = 'placed solid';
@@ -135,14 +137,33 @@ function renderQuestion(stage: Factor) {
       return `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`;
     }
 
-    async function move(from: string, to: string) {
-      await placed.animate([{ transform: from }, { transform: to }], {
+    async function move(toBoard: boolean) {
+      const fromPadding = getComputedStyle(boardArea).paddingBottom;
+      if (!toBoard) boardArea.style.removeProperty('--overflow-rows');
+      const sourceTransform = offset();
+      if (toBoard && overflowRows > 0) {
+        boardArea.style.setProperty('--overflow-rows', String(overflowRows));
+      }
+      const timing = {
         duration: reduced.matches ? 0 : 330,
         easing: 'ease-in-out',
-      }).finished;
+      };
+      const blockMove = placed.animate([
+        { transform: toBoard ? sourceTransform : 'none' },
+        { transform: toBoard ? 'none' : sourceTransform },
+      ], { ...timing, fill: toBoard ? 'none' : 'forwards' });
+      if (overflowRows === 0) {
+        await blockMove.finished;
+        return;
+      }
+      const spaceMove = boardArea.animate([
+        { paddingBottom: fromPadding },
+        { paddingBottom: getComputedStyle(boardArea).paddingBottom },
+      ], timing);
+      await Promise.all([blockMove.finished, spaceMove.finished]);
     }
 
-    await move(offset(), 'none');
+    await move(true);
     if (currentScreen !== screen) return;
     board.dataset.result = result;
 
@@ -166,7 +187,7 @@ function renderQuestion(stage: Factor) {
       { duration: 950 }
     ).finished;
     if (currentScreen !== screen) return;
-    await move('none', offset());
+    await move(false);
     if (currentScreen !== screen) return;
     placed.remove();
     source.style.visibility = '';
