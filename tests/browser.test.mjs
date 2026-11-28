@@ -68,7 +68,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const choose = value => answerButton(value).click();
         const status = page.getByRole('status');
         assert.equal(await equation.textContent(), '3 × ? = 9');
-        assert.equal(await board.locator(':scope > .row .tile').count(), 9);
+        assert.equal(await board.locator(':scope > .column .tile').count(), 9);
         assert.equal(await board.locator('.placed').count(), 0);
         assert.deepEqual(await page.locator('[data-choice]').evaluateAll(items => items.map(item => item.dataset.choice)), ['2', '3', '4']);
         const rect = await board.boundingBox();
@@ -81,17 +81,17 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await status.filter({ hasText: 'たりない' }).waitFor();
         assert.deepEqual(await page.locator('.choices').boundingBox(), choicesRect);
         assert.equal(await board.locator('.placed .tile').count(), 6);
-        assert.equal(await board.locator(':scope > .row .tile').count(), 9);
+        assert.equal(await board.locator(':scope > .column .tile').count(), 9);
         assert.equal(await score.textContent(), '0');
         await page.locator('[data-choice="2"]:not([aria-disabled])').waitFor();
         assert.equal(await equation.textContent(), '3 × ? = 9');
         await choose(4);
         await status.filter({ hasText: 'おおい' }).waitFor();
-        assert.deepEqual(await board.boundingBox(), rect);
+        const shiftedBoard = await board.boundingBox();
+        assert.equal(shiftedBoard.y, rect.y);
         const over = await board.locator('.placed').boundingBox();
-        assert.ok(over.y + over.height > rect.y + rect.height);
-        assert.ok(over.y + over.height < (await page.locator('.feedback').boundingBox()).y);
-        assert.ok((await page.locator('.choices').boundingBox()).y > choicesRect.y);
+        assert.ok(over.x + over.width > shiftedBoard.x + shiftedBoard.width);
+        assert.deepEqual(await page.locator('.choices').boundingBox(), choicesRect);
         await page.locator('[data-choice="4"]:not([aria-disabled])').waitFor();
         assert.deepEqual(await page.locator('.choices').boundingBox(), choicesRect);
         await answerButton(3).evaluate(button => { button.click(); button.click(); });
@@ -107,8 +107,15 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await page.getByRole('button', { name: 'もどる' }).click();
         await page.locator('[data-stage="9"]').click();
         assert.equal(await equation.textContent(), '9 × ? = 81');
-        assert.equal(await board.locator(':scope > .row .tile').count(), 81);
-        assert.equal(await answerButton(9).locator('.tile').count(), 81);
+        assert.deepEqual(await board.locator(':scope > .column').evaluateAll(items =>
+          items.map(item => item.childElementCount)), Array(9).fill(9));
+        assert.deepEqual(await answerButton(9).locator('.column').evaluateAll(items =>
+          items.map(item => item.childElementCount)), Array(9).fill(9));
+        assert.ok(await answerButton(9).evaluate(button => {
+          const choice = button.querySelector('.choice-blocks').getBoundingClientRect();
+          const bounds = button.getBoundingClientRect();
+          return choice.left >= bounds.left && choice.right <= bounds.right;
+        }));
         assert.ok(await page.locator('.choices').evaluate(element =>
           element.getBoundingClientRect().bottom <= innerHeight &&
           document.documentElement.scrollWidth === innerWidth));
@@ -118,11 +125,12 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await choose(9);
         await status.filter({ hasText: 'おおい' }).waitFor();
         const maxOverflow = await board.locator('.placed').boundingBox();
-        assert.ok(maxOverflow.y + maxOverflow.height < (await page.locator('.feedback').boundingBox()).y);
+        assert.ok(maxOverflow.x >= 0 && maxOverflow.x + maxOverflow.width <= viewport.width);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
 
         await page.locator('.home-button').click();
         await page.evaluate(() => {
-          const samples = [2.5 / 9, 3.5 / 8, 0.999];
+          const samples = [2.5 / 9, 1.5 / 8, 2.5 / 7];
           Math.random = () => samples.shift() ?? 0;
         });
         await page.locator('[data-stage="4"]').click();
@@ -132,36 +140,48 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const compactArea = await boardArea.boundingBox();
         const compactBoard = await board.boundingBox();
         assert.ok(compactArea.height - compactBoard.height < 8);
-        const rows = board.locator(':scope > .row');
-        const rowPitch = (await rows.nth(1).boundingBox()).y - (await rows.first().boundingBox()).y;
-        for (const choice of [5, 9]) {
-          await choose(choice);
-          if (viewport.width === 768) {
-            assert.ok(await boardArea.evaluate(area => {
-              const [space] = area.getAnimations();
-              const [block] = area.querySelector('.placed').getAnimations();
-              return space.startTime === block.startTime &&
-                space.effect.getTiming().duration === block.effect.getTiming().duration &&
-                space.effect.getTiming().easing === block.effect.getTiming().easing;
-            }));
-          }
-          await status.filter({ hasText: 'おおい' }).waitFor();
-          const expansion = (choice - 3) * rowPitch;
-          assert.ok(Math.abs((await boardArea.boundingBox()).height - compactArea.height - expansion) < 1);
-          assert.ok(Math.abs((await page.locator('.choices').boundingBox()).y - compactChoices.y - expansion) < 1);
-          const placed = await board.locator('.placed').boundingBox();
-          assert.ok(placed.y + placed.height < (await page.locator('.feedback').boundingBox()).y);
-          await page.locator(`[data-choice="${choice}"]:not([aria-disabled])`).waitFor();
-          assert.deepEqual(await boardArea.boundingBox(), compactArea);
-          assert.deepEqual(await page.locator('.choices').boundingBox(), compactChoices);
+        const columns = board.locator(':scope > .column');
+        assert.deepEqual(await columns.evaluateAll(items => items.map(item => item.childElementCount)), [4, 4, 4]);
+        for (const choice of [2, 3, 5]) {
+          assert.deepEqual(await answerButton(choice).locator('.column').evaluateAll(items =>
+            items.map(item => item.childElementCount)), Array(choice).fill(4));
         }
+        await choose(2);
+        await status.filter({ hasText: 'たりない' }).waitFor();
+        const short = await board.locator('.placed').boundingBox();
+        const firstColumn = await columns.first().boundingBox();
+        assert.equal(short.x, firstColumn.x);
+        assert.equal(short.y, firstColumn.y);
+        assert.ok(short.x + short.width < (await columns.last().boundingBox()).x);
+        await page.locator('[data-choice="2"]:not([aria-disabled])').waitFor();
+
+        const columnPitch = (await columns.nth(1).boundingBox()).x - firstColumn.x;
+        await choose(5);
+        if (viewport.width === 768) {
+          assert.ok(await boardArea.evaluate(area => {
+            const [space] = area.getAnimations();
+            const [block] = area.querySelector('.placed').getAnimations();
+            return space.startTime === block.startTime &&
+              space.effect.getTiming().duration === block.effect.getTiming().duration &&
+              space.effect.getTiming().easing === block.effect.getTiming().easing;
+          }));
+        }
+        await status.filter({ hasText: 'おおい' }).waitFor();
+        const expandedBoard = await board.boundingBox();
+        assert.ok(Math.abs(compactBoard.x - expandedBoard.x - columnPitch) < 1);
+        assert.deepEqual(await page.locator('.choices').boundingBox(), compactChoices);
+        const placed = await board.locator('.placed').boundingBox();
+        assert.ok(placed.x + placed.width > expandedBoard.x + expandedBoard.width);
+        assert.ok(placed.x >= 0 && placed.x + placed.width <= viewport.width);
+        await page.locator('[data-choice="5"]:not([aria-disabled])').waitFor();
+        assert.deepEqual(await board.boundingBox(), compactBoard);
         await choose(3);
         await status.filter({ hasText: 'できた！' }).waitFor();
         assert.deepEqual(await boardArea.boundingBox(), compactArea);
         assert.deepEqual(await page.locator('.choices').boundingBox(), compactChoices);
 
         const equationTop = (await equation.boundingBox()).y;
-        const tileWidth = (await board.locator(':scope > .row .tile').first().boundingBox()).width;
+        const tileWidth = (await board.locator(':scope > .column .tile').first().boundingBox()).width;
         for (const [stage, answer] of [[1, 1], [9, 1], [1, 9], [5, 4]]) {
           await page.locator('.home-button').click();
           await page.evaluate(answer => {
@@ -173,9 +193,10 @@ test('the board, retry, progression, offline play and preview isolation work in 
             };
           }, answer);
           await page.locator(`[data-stage="${stage}"]`).click();
-          assert.equal(await board.locator(':scope > .row .tile').count(), stage * answer);
+          assert.deepEqual(await board.locator(':scope > .column').evaluateAll(items =>
+            items.map(item => item.childElementCount)), Array(answer).fill(stage));
           assert.equal((await equation.boundingBox()).y, equationTop);
-          assert.equal((await board.locator(':scope > .row .tile').first().boundingBox()).width, tileWidth);
+          assert.equal((await board.locator(':scope > .column .tile').first().boundingBox()).width, tileWidth);
           const choiceHeights = await page.locator('.choice').evaluateAll(items =>
             items.map(item => item.getBoundingClientRect().height));
           assert.equal(new Set(choiceHeights).size, 1);

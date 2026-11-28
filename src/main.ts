@@ -54,9 +54,9 @@ function recordCorrect() {
   }
 }
 
-function blocks(columns: number, rows: number) {
-  return Array.from({ length: rows }, (_, row) =>
-    `<span class="row">${Array.from({ length: columns }, (_, column) =>
+function blocks(rows: number, columns: number) {
+  return Array.from({ length: columns }, (_, column) =>
+    `<span class="column">${Array.from({ length: rows }, (_, row) =>
       `<span class="tile" style="--hue:${(row + column) * 32}"></span>`).join('')}</span>`
   ).join('');
 }
@@ -65,7 +65,7 @@ function renderHome(moveFocus = false) {
   screen++;
   app.innerHTML = `
     <section class="home">
-      <div class="brand-blocks" aria-hidden="true">${blocks(3, 2)}</div>
+      <div class="brand-blocks" aria-hidden="true">${blocks(2, 3)}</div>
       <h1 tabindex="-1">ブロック <span>81</span></h1>
       <p>ブロックを ならべて、くくを おぼえよう</p>
       <h2>どの だんで あそぶ？</h2>
@@ -93,7 +93,7 @@ function renderQuestion(stage: Factor) {
       </header>
       <h1 class="equation" tabindex="-1">${stage} × <span class="unknown">?</span> = ${product}</h1>
       <div class="board-area">
-        <div class="board" role="img" aria-label="${stage} こずつ、${answer} だんの ます。${product} こ">${blocks(stage, answer)}</div>
+        <div class="board" role="img" aria-label="たてに ${stage} こずつ、よこに ${answer} れつの ます。${product} こ">${blocks(stage, answer)}</div>
       </div>
       <div class="feedback">
         <span role="status"></span>
@@ -124,7 +124,7 @@ function renderQuestion(stage: Factor) {
 
     const choice = Number(button.dataset.choice) as Factor;
     const result = compareAnswer(choice, answer);
-    const overflowRows = Math.max(0, choice - answer);
+    const overflowColumns = Math.max(0, choice - answer);
     const source = button.querySelector<HTMLElement>('.choice-blocks')!;
     const placed = source.cloneNode(true) as HTMLElement;
     placed.className = 'placed solid';
@@ -138,11 +138,11 @@ function renderQuestion(stage: Factor) {
     }
 
     async function move(toBoard: boolean) {
-      const fromPadding = getComputedStyle(boardArea).paddingBottom;
-      if (!toBoard) boardArea.style.removeProperty('--overflow-rows');
+      const fromPadding = getComputedStyle(boardArea).paddingRight;
+      if (!toBoard) boardArea.style.removeProperty('--overflow-columns');
       const sourceTransform = offset();
-      if (toBoard && overflowRows > 0) {
-        boardArea.style.setProperty('--overflow-rows', String(overflowRows));
+      if (toBoard && overflowColumns > 0) {
+        boardArea.style.setProperty('--overflow-columns', String(overflowColumns));
       }
       const timing = {
         duration: reduced.matches ? 0 : 330,
@@ -152,13 +152,13 @@ function renderQuestion(stage: Factor) {
         { transform: toBoard ? sourceTransform : 'none' },
         { transform: toBoard ? 'none' : sourceTransform },
       ], { ...timing, fill: toBoard ? 'none' : 'forwards' });
-      if (overflowRows === 0) {
+      if (overflowColumns === 0) {
         await blockMove.finished;
         return;
       }
       const spaceMove = boardArea.animate([
-        { paddingBottom: fromPadding },
-        { paddingBottom: getComputedStyle(boardArea).paddingBottom },
+        { paddingRight: fromPadding },
+        { paddingRight: getComputedStyle(boardArea).paddingRight },
       ], timing);
       await Promise.all([blockMove.finished, spaceMove.finished]);
     }
