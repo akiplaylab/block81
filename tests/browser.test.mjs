@@ -142,9 +142,23 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.ok(compactArea.height - compactBoard.height < 8);
         const columns = board.locator(':scope > .column');
         assert.deepEqual(await columns.evaluateAll(items => items.map(item => item.childElementCount)), [4, 4, 4]);
+        assert.equal(await columns.first().evaluate(column => getComputedStyle(column, '::after').borderTopStyle), 'dashed');
+        const connected = column => {
+          const tiles = [...column.children];
+          const bounds = column.getBoundingClientRect();
+          return getComputedStyle(column).overflow === 'hidden' &&
+            parseFloat(getComputedStyle(column).borderTopLeftRadius) > 0 &&
+            Math.abs(bounds.height - bounds.width * tiles.length) < 1 &&
+            tiles.slice(1).every((tile, index) =>
+              tile.getBoundingClientRect().top === tiles[index].getBoundingClientRect().bottom &&
+              getComputedStyle(tile).borderTopStyle === 'solid');
+        };
+        assert.ok(await columns.first().evaluate(connected));
         for (const choice of [2, 3, 5]) {
-          assert.deepEqual(await answerButton(choice).locator('.column').evaluateAll(items =>
+          const choiceColumns = answerButton(choice).locator('.column');
+          assert.deepEqual(await choiceColumns.evaluateAll(items =>
             items.map(item => item.childElementCount)), Array(choice).fill(4));
+          assert.ok(await choiceColumns.first().evaluate(connected));
         }
         await choose(2);
         await status.filter({ hasText: 'たりない' }).waitFor();
@@ -177,6 +191,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.deepEqual(await board.boundingBox(), compactBoard);
         await choose(3);
         await status.filter({ hasText: 'できた！' }).waitFor();
+        assert.ok(await board.locator('.placed .column').first().evaluate(connected));
         assert.deepEqual(await boardArea.boundingBox(), compactArea);
         assert.deepEqual(await page.locator('.choices').boundingBox(), compactChoices);
 
