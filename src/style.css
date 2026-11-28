@@ -94,11 +94,13 @@ main {
   padding-bottom: 4px;
 }
 .board {
+  --board-border: 2px;
+  --board-padding: 5px;
   position: relative;
   justify-self: center;
-  border: 2px solid #8baac7;
+  border: var(--board-border) solid #8baac7;
   border-radius: 9px;
-  padding: 5px;
+  padding: var(--board-padding);
   background: #fbfdff;
 }
 .board, .placed, .choice-blocks, .brand-blocks { display: flex; gap: var(--column-gap); }
@@ -133,27 +135,29 @@ main {
   justify-content: center;
 }
 .merging > .column, .completed > .column { visibility: hidden; }
-.rainbow-block {
+.completed {
   --frame-width: 2px;
   --number-clearance: clamp(1px, calc(var(--cell) * .09), 3px);
-  --block-width: calc(var(--cell) * var(--columns));
-  --block-height: calc(var(--cell) * var(--rows));
   --number-inset: calc(2 * (var(--frame-width) + var(--number-clearance)));
+  --number-size: calc(var(--cell) * 1.7);
+  --minimum-width: calc(var(--number-size) * var(--digits) * .8 + var(--number-inset));
+  --minimum-height: calc(var(--number-size) * 1.26 + var(--number-inset));
+  --board-inset: calc(2 * (var(--board-border) + var(--board-padding)));
+  min-width: calc(var(--minimum-width) + var(--board-inset));
+  min-height: calc(var(--minimum-height) + var(--board-inset));
+}
+.rainbow-block {
   position: absolute;
-  top: 5px;
+  top: 50%;
   left: 50%;
-  translate: -50%;
-  width: var(--block-width);
-  height: var(--block-height);
+  translate: -50% -50%;
+  width: max(calc(var(--cell) * var(--columns)), var(--minimum-width));
+  height: max(calc(var(--cell) * var(--rows)), var(--minimum-height));
   display: grid;
   place-items: center;
   border-radius: clamp(4px, calc(var(--cell) * .24), 9px);
   color: white;
-  font: 950 min(
-    calc(var(--cell) * 1.7),
-    calc((var(--block-height) - var(--number-inset)) / 1.15),
-    calc((var(--block-width) - var(--number-inset)) / (var(--digits) * .8))
-  ) / 1 ui-rounded, system-ui, sans-serif;
+  font: 950 var(--number-size) / 1 ui-rounded, system-ui, sans-serif;
   -webkit-text-stroke: .07em #55419e;
   paint-order: stroke fill;
   text-shadow: 0 .08em 0 #55419e;

@@ -82,8 +82,14 @@ test('the board, retry, progression, offline play and preview isolation work in 
             const stroke = parseFloat(style.webkitTextStrokeWidth) / 2;
             const shadow = fontSize * .08;
             const frame = parseFloat(style.getPropertyValue('--frame-width'));
+            const cell = block.parentElement.querySelector('.tile').getBoundingClientRect().width;
+            const inset = 2 * (frame + Math.max(1, Math.min(cell * .09, 3)));
+            const minWidth = fontSize * block.textContent.length * .8 + inset;
+            const minHeight = fontSize * 1.26 + inset;
             return style.backgroundImage.startsWith('linear-gradient') &&
-              Math.abs(bounds.width * stage - bounds.height * answer) < 1 &&
+              Math.abs(fontSize - cell * 1.7) < .1 &&
+              Math.abs(bounds.width - Math.max(cell * answer, minWidth)) < .25 &&
+              Math.abs(bounds.height - Math.max(cell * stage, minHeight)) < .25 &&
               bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight &&
               number.left - stroke - bounds.left >= frame + 1 &&
               bounds.right - number.right - stroke >= frame + 1 &&
@@ -91,7 +97,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
               bounds.bottom - number.bottom - stroke - shadow >= frame + 1 &&
               Math.abs(number.left + number.right - bounds.left - bounds.right) < 1 &&
               Math.abs(number.top + number.bottom - bounds.top - bounds.bottom) < 1;
-          }, { stage, answer }));
+          }, { stage, answer }), `${stage} × ${answer} completion size, alignment, and clearance`);
         }
         assert.equal(await equation.textContent(), '3 × ? = 9');
         assert.equal(await board.locator(':scope > .column .tile').count(), 9);
@@ -228,7 +234,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
 
         const equationTop = (await equation.boundingBox()).y;
         const tileWidth = await columns.first().evaluate(column => column.getBoundingClientRect().width);
-        for (const [stage, answer] of [[1, 1], [4, 1], [9, 1], [1, 9], [5, 4], [3, 4], [6, 6], [9, 9]]) {
+        for (const [stage, answer] of [[1, 1], [4, 1], [9, 1], [1, 9], [5, 1], [5, 2], [5, 4], [3, 4], [6, 6], [9, 9]]) {
           await page.locator('.home-button').click();
           await page.evaluate(answer => {
             let first = true;
@@ -261,13 +267,13 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await page.waitForFunction(() => navigator.serviceWorker.controller);
         await context.setOffline(true);
         await page.reload();
-        assert.equal(await score.textContent(), '10');
+        assert.equal(await score.textContent(), '12');
         await page.locator('[data-stage="3"]').click();
         await choose(3);
         await status.filter({ hasText: 'できた！' }).waitFor();
-        assert.equal(await score.textContent(), '11');
+        assert.equal(await score.textContent(), '13');
         await page.reload();
-        assert.equal(await score.textContent(), '11');
+        assert.equal(await score.textContent(), '13');
         await context.setOffline(false);
         const preview = await context.newPage();
         await preview.goto(origin + previewPaths[0]);
@@ -304,7 +310,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.equal(await otherPreview.locator('.score strong').textContent(), '0');
         assert.ok(await otherPreview.locator('#offline-test').isVisible());
         await page.reload();
-        assert.equal(await score.textContent(), '11');
+        assert.equal(await score.textContent(), '13');
         await context.setOffline(false);
         updatedPreview = true;
         await preview.reload();

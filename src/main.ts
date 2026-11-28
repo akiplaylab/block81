@@ -93,9 +93,9 @@ function renderQuestion(stage: Factor) {
       </header>
       <h1 class="equation" tabindex="-1">${stage} × <span class="unknown">?</span> = ${product}</h1>
       <div class="board-area">
-        <div class="board" role="img" aria-label="たてに ${stage} こずつ、よこに ${answer} れつの ます。${product} こ" style="--rows:${stage}; --columns:${answer}">
+        <div class="board" role="img" aria-label="たてに ${stage} こずつ、よこに ${answer} れつの ます。${product} こ" style="--rows:${stage}; --columns:${answer}; --digits:${String(product).length}">
           ${blocks(stage, answer)}
-          <span class="rainbow-block" style="--digits:${String(product).length}" hidden><span>${product}</span></span>
+          <span class="rainbow-block" hidden><span>${product}</span></span>
         </div>
       </div>
       <div class="feedback">
@@ -189,6 +189,7 @@ function renderQuestion(stage: Factor) {
         ], { duration: 180, easing: 'ease-in-out', fill: 'forwards' }).finished;
         if (currentScreen !== screen) return;
       }
+      const mergedColumn = placed.firstElementChild!.getBoundingClientRect();
       placed.remove();
       board.classList.remove('merging');
       board.classList.add('completed');
@@ -196,8 +197,12 @@ function renderQuestion(stage: Factor) {
       rainbow.hidden = false;
       playSuccess();
       if (!reduced.matches) {
+        const bounds = rainbow.getBoundingClientRect();
+        const startWidth = mergedColumn.width * answer;
+        const startHeight = mergedColumn.height;
+        const startY = mergedColumn.top + startHeight / 2 - bounds.top - bounds.height / 2;
         await rainbow.animate([
-          { transform: 'scale(1)' },
+          { transform: `translateY(${startY}px) scale(${startWidth / bounds.width}, ${startHeight / bounds.height})` },
           { transform: 'scale(1.10)', offset: .39 },
           { transform: 'scale(.97)', offset: .68 },
           { transform: 'scale(1)' },
