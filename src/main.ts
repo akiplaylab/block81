@@ -95,7 +95,7 @@ function renderQuestion(stage: Factor) {
       <div class="board-area">
         <div class="board" role="img" aria-label="たてに ${stage} こずつ、よこに ${answer} れつの ます。${product} こ" style="--rows:${stage}; --columns:${answer}">
           ${blocks(stage, answer)}
-          <span class="rainbow-block" hidden><span>${product}</span></span>
+          <span class="rainbow-block${answer === 1 ? ' single-column' : ''}" hidden><span>${product}</span></span>
         </div>
       </div>
       <div class="feedback">
