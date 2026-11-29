@@ -1,7 +1,7 @@
 import { storagePrefix } from './storage';
 import { factors, type Factor } from './game';
 
-const defaultRandomStages = [2, 5, 9] as const;
+const defaultRandomStages = [2, 5] as const;
 
 export function initializeSettings(base: string, onSoundChange: (enabled: boolean) => void, onRandomStagesChange: () => void) {
   const key = `${storagePrefix(base)}.settings`;

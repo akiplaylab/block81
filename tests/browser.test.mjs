@@ -139,22 +139,22 @@ test('the board, retry, progression, offline play and preview isolation work in 
       assert.ok(await page.evaluate(() => window.notes > 0));
       const chips = page.locator('[data-random-chip]');
       const edit = page.getByRole('button', { name: 'ランダムの だんを かえる' });
-      assert.deepEqual(await chips.allTextContents(), ['2', '5', '9']);
+      assert.deepEqual(await chips.allTextContents(), ['2', '5']);
       await page.locator('#settings-open').click();
       assert.equal(await page.locator('#settings [data-random-stage]').count(), 0);
       await page.locator('#sound').click();
       await page.locator('#settings-close').click();
       await edit.click();
       await page.locator('[data-random-stage="1"]').click();
-      assert.deepEqual(await chips.allTextContents(), ['1', '2', '5', '9']);
+      assert.deepEqual(await chips.allTextContents(), ['1', '2', '5']);
       await page.reload();
       await page.locator('#settings-open').click();
       assert.equal(await page.locator('#sound').getAttribute('aria-pressed'), 'false');
-      assert.deepEqual(await chips.allTextContents(), ['1', '2', '5', '9']);
+      assert.deepEqual(await chips.allTextContents(), ['1', '2', '5']);
       await page.locator('#reset-open').click();
       await page.locator('#reset-confirm').click();
       assert.equal(await page.locator('#sound').getAttribute('aria-pressed'), 'true');
-      assert.deepEqual(await chips.allTextContents(), ['2', '5', '9']);
+      assert.deepEqual(await chips.allTextContents(), ['2', '5']);
       const records = await page.evaluate(() => Array.from({ length: 9 }, (_, index) =>
         JSON.parse(localStorage.getItem(`block81.multiplication.stage${index + 1}.history`))));
       records.forEach(([record], index) => {
@@ -192,10 +192,11 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await edit.click();
       await page.locator('[data-random-stage="7"]').click();
       assert.ok(await page.locator('#random-empty').isVisible());
+      assert.equal(await page.locator('#random-empty').textContent(), 'えらばずに とじると、2 と 5 に もどるよ。');
       assert.deepEqual(await chips.allTextContents(), []);
       await page.keyboard.press('Escape');
-      await page.waitForFunction(() => document.querySelectorAll('[data-random-chip]').length === 3);
-      assert.deepEqual(await chips.allTextContents(), ['2', '5', '9']);
+      await page.waitForFunction(() => document.querySelectorAll('[data-random-chip]').length === 2);
+      assert.deepEqual(await chips.allTextContents(), ['2', '5']);
       assert.ok(await edit.evaluate(button => button === document.activeElement));
       assert.deepEqual(errors, []);
     } finally {
@@ -842,7 +843,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       assert.equal(await reset.count(), 0);
       await sound.click();
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('block81.settings'))), {
-        sound: false, randomStages: [2, 5, 9],
+        sound: false, randomStages: [2, 5],
       });
       await next.waitFor();
       assert.equal(await dialog.evaluate(d => d.contains(document.activeElement)), true);
@@ -905,11 +906,11 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.goto(origin + previewPaths[1]);
       await gear.click();
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
-      assert.deepEqual(await page.locator('[data-random-chip]').allTextContents(), ['2', '5', '9']);
+      assert.deepEqual(await page.locator('[data-random-chip]').allTextContents(), ['2', '5']);
       await page.goto(origin + productionPath);
       await gear.click();
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
-      assert.deepEqual(await page.locator('[data-random-chip]').allTextContents(), ['2', '5', '9']);
+      assert.deepEqual(await page.locator('[data-random-chip]').allTextContents(), ['2', '5']);
       await page.waitForFunction(() => navigator.serviceWorker.controller);
       await page.context().setOffline(true);
       await page.reload();
@@ -918,9 +919,12 @@ test('the board, retry, progression, offline play and preview isolation work in 
       assert.equal(await sound.getAttribute('aria-pressed'), 'false');
       await page.evaluate(() => localStorage.setItem('block81.settings', '{"sound":"off","randomStages":[2,10]}'));
       await page.reload();
-      assert.deepEqual(await page.locator('[data-random-chip]').allTextContents(), ['2', '5', '9']);
+      assert.deepEqual(await page.locator('[data-random-chip]').allTextContents(), ['2', '5']);
       await gear.click();
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
+      await page.evaluate(() => localStorage.setItem('block81.settings', '{"randomStages":[2,5,9]}'));
+      await page.reload();
+      assert.deepEqual(await page.locator('[data-random-chip]').allTextContents(), ['2', '5', '9']);
       await page.evaluate(() => localStorage.setItem('block81.settings', '{"randomStages":[9,8,7,6,5,4,3,2,1]}'));
       await page.reload();
       assert.deepEqual(await page.locator('[data-random-chip]').allTextContents(), [...'123456789']);

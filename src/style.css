@@ -310,6 +310,10 @@ body:has(#random-editor[open]) .random-card {
   height: 21px;
   border-radius: 6px;
   background: var(--stage-color);
+  background-image: radial-gradient(ellipse 4px 2px at 23% 20%, #ffffffb3, transparent),
+    linear-gradient(155deg, color-mix(in srgb, var(--stage-color), white 42%),
+      var(--stage-color) 62%, color-mix(in srgb, var(--stage-color), #342554 7%));
+  box-shadow: inset 0 0 0 1px #ffffff88, 0 1px 2px #21376233;
   color: #182347;
   font-size: .875rem;
 }
