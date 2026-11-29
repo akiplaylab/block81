@@ -249,7 +249,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         }
         await checkCompletion(4, 3);
         const tileWidth = await columns.first().evaluate(column => column.getBoundingClientRect().width);
-        for (const [stage, answer] of [[1, 1], [4, 1], [9, 1], [1, 9], [5, 1], [5, 2], [5, 4], [3, 4], [6, 6], [9, 9]]) {
+        for (const [stage, answer] of [[1, 1], [4, 1], [9, 1], [1, 9], [5, 1], [5, 2], [5, 3], [5, 5], [5, 9], [3, 4], [6, 6], [9, 9]]) {
           await page.locator('.home-button').click();
           await page.evaluate(answer => {
             let first = true;
@@ -274,26 +274,30 @@ test('the board, retry, progression, offline play and preview isolation work in 
               element.getBoundingClientRect().top - document.querySelector('.board').getBoundingClientRect().bottom < 8));
           }
           await choose(answer);
-          if (viewport.width === 768 && [1, 2, 4, 9].includes(answer)) {
-            if (answer === 1) {
-              await page.waitForFunction(() => document.querySelector('.placed')?.getAnimations()
-                .some(animation => animation.effect.getKeyframes().some(frame => frame.filter)));
-              assert.equal(await board.locator('.placed .column').evaluate(column => column.getAnimations().length), 0);
-            } else {
-              const timing = await page.waitForFunction(() => {
-                const columns = [...document.querySelectorAll('.placed .column')];
-                const animations = columns.map(column => column.getAnimations()[0]);
-                if (animations.length === 0 || animations.some(animation => !animation)) return false;
-                return animations.map(animation => {
-                  const { delay, endTime } = animation.effect.getComputedTiming();
-                  return { delay, endTime };
-                });
-              }).then(handle => handle.jsonValue());
-              assert.equal(timing.length, answer);
-              assert.equal(timing[0].delay, 0);
-              assert.ok(timing.every(({ delay }, index) => index === 0 || delay > timing[index - 1].delay));
-              assert.ok(timing.at(-1).endTime >= 200 && timing.at(-1).endTime <= 400);
-            }
+          if (viewport.width === 768 && (stage === 5 || stage === 3)) {
+            const coloring = await page.waitForFunction(() => {
+              const placed = document.querySelector('.placed');
+              const colors = [...document.querySelectorAll('.placed .column-color')];
+              if (colors.length === 0) return false;
+              return {
+                gap: parseFloat(getComputedStyle(placed).columnGap),
+                moving: placed.getAnimations().length > 0,
+                colors: colors.map(color => {
+                  const { delay, duration } = color.getAnimations()[0]?.effect.getTiming() ?? {};
+                  const { backgroundSize, backgroundPositionX, backgroundImage } = getComputedStyle(color);
+                  return { delay, duration, backgroundSize, backgroundPositionX, backgroundImage };
+                }),
+              };
+            }).then(handle => handle.jsonValue());
+            assert.ok(coloring.gap > 0);
+            assert.equal(coloring.moving, false);
+            const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
+            assert.deepEqual(coloring.colors.map(color => color.delay), Array.from({ length: answer }, (_, index) => index * interval));
+            assert.ok(coloring.colors.every(color =>
+              color.duration === 100 && color.backgroundSize === `${answer * 100}% 100%` &&
+              color.backgroundImage.startsWith('linear-gradient')));
+            assert.equal(coloring.colors[0].backgroundPositionX, '0%');
+            assert.equal(coloring.colors.at(-1).backgroundPositionX, answer === 1 ? '0%' : '100%');
           }
           await checkCompletion(stage, answer);
         }
@@ -304,7 +308,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           const previousCount = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).length, historyKey);
           await page.locator('[data-stage="3"]').click();
           await answerButton(4).evaluate(button => { button.click(); button.click(); });
-          await page.waitForFunction(() => document.querySelector('.placed .column')?.getAnimations().length);
+          await page.locator('.placed .column-color').first().waitFor();
           assert.equal(await score.textContent(), '1');
           await page.locator('.home-button').evaluate(button => button.click());
           await page.locator('[data-stage="3"]').click();

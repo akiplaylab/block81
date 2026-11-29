@@ -363,6 +363,20 @@ main { position: relative; }
   --dark: #ff9125;
   --edge: #dc7616;
 }
+.correct-placement {
+  --light: #78e0ff;
+  --mid: #2bacf4;
+  --dark: #1772df;
+  --edge: #1678d5;
+}
+.column-color {
+  position: absolute;
+  inset: 0;
+  background: var(--rainbow) no-repeat;
+  box-shadow: inset 0 0 0 1px #21376233, inset 0 2px 1px #ffffff85, inset 0 -3px 0 #63377721;
+}
+.correct-placement .tile { position: relative; }
+.correct-placement .column::before { z-index: 1; }
 .choices { width: min(100%, 570px); }
 .choice {
   display: flex;
