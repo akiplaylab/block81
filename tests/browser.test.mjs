@@ -76,6 +76,65 @@ test('the board, retry, progression, offline play and preview isolation work in 
     await page.locator('#settings-close').click();
   }
 
+  await t.test('touch zoom and native menus are suppressed only during play', async () => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
+    });
+    try {
+      await context.addInitScript(() => { Math.random = () => 0; });
+      const page = await context.newPage();
+      await page.goto(origin + productionPath);
+      const session = await context.newCDPSession(page);
+      const scale = () => page.evaluate(() => visualViewport.scale);
+      async function pinch() {
+        const fingers = distance => [{ x: 195 - distance, y: 320 }, { x: 195 + distance, y: 320 }];
+        await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(30) });
+        for (const distance of [45, 60, 80, 105, 130]) {
+          await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(distance) });
+        }
+        await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      }
+      async function assertNativeEvents(selector, prevented) {
+        const results = await page.locator(selector).evaluate(target =>
+          ['contextmenu', 'dragstart'].map(type =>
+            !target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))));
+        assert.deepEqual(results, [prevented, prevented], selector);
+      }
+
+      await assertNativeEvents('body', false);
+      await page.locator('[data-stage="9"]').tap();
+      assert.equal(await page.locator('html').evaluate(root => getComputedStyle(root).touchAction), 'pan-x pan-y');
+      for (const selector of ['body', '.equation', '.board', '[data-choice="2"]']) {
+        await assertNativeEvents(selector, true);
+      }
+      for (const [x, y] of [[15, 730], ...await Promise.all(['.equation', '.board'].map(async selector => {
+        const { x, y, width, height } = await page.locator(selector).boundingBox();
+        return [Math.round(x + width / 2), Math.round(y + height / 2)];
+      }))]) {
+        await page.touchscreen.tap(x, y);
+        await page.touchscreen.tap(x, y);
+      }
+      await pinch();
+      assert.equal(await scale(), 1);
+      await page.locator('#settings-open').tap();
+      await assertNativeEvents('#settings h2', false);
+      assert.equal(await page.locator('html').evaluate(root => getComputedStyle(root).touchAction), 'auto');
+      await page.locator('#settings-close').tap();
+      await page.locator('[data-choice="2"]').tap();
+      await page.getByText('ちょっと おおいね').waitFor();
+      await page.locator('[data-choice="1"]').press('Enter');
+      await page.locator('.next').waitFor();
+      await page.keyboard.press('Enter');
+      await page.locator('[data-choice="1"]').waitFor();
+      await page.locator('.home-button').press('Enter');
+      await assertNativeEvents('body', false);
+      await pinch();
+      await page.waitForFunction(() => visualViewport.scale > 1, undefined, { timeout: 3000 });
+    } finally {
+      await context.close();
+    }
+  });
+
   await t.test('first offline launch from a fresh profile supports every stage and setting', async () => {
     const context = await browser.newContext({ reducedMotion: 'reduce' });
     try {
