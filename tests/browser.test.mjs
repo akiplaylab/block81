@@ -60,6 +60,17 @@ test('the board, retry, progression, offline play and preview isolation work in 
           Math.random = () => samples.shift() ?? 0;
         });
         await page.goto(origin + productionPath);
+        const gear = page.getByRole('button', { name: 'せってい' });
+        const settings = page.getByRole('dialog', { name: 'せってい' });
+        const gearBounds = await gear.boundingBox();
+        assert.ok(gearBounds.width >= 44 && gearBounds.x + gearBounds.width <= viewport.width);
+        await gear.click();
+        const settingsBounds = await settings.boundingBox();
+        assert.ok(settingsBounds.x >= 12 && settingsBounds.y >= 12 &&
+          settingsBounds.x + settingsBounds.width <= viewport.width - 12 &&
+          settingsBounds.y + settingsBounds.height <= viewport.height - 12);
+        await page.keyboard.press('Escape');
+        assert.equal(await settings.isVisible(), false);
         await page.evaluate(() => localStorage.setItem('block81:/block81/:correct', '42'));
         assert.equal(await page.locator('.score').count(), 0);
         const home = page.locator('.home');
@@ -399,10 +410,152 @@ test('the board, retry, progression, offline play and preview isolation work in 
         closedPreview = true;
         assert.equal((await preview.reload()).status(), 404);
       } finally {
+        updatedPreview = false;
+        closedPreview = false;
         await context.close();
       }
     });
   }
+
+  await t.test('settings preserve the current round, snapshot motion and stop scheduled sound', async () => {
+    const page = await browser.newPage({ reducedMotion: 'no-preference' });
+    try {
+      await page.addInitScript(() => {
+        Math.random = () => 8.5 / 9;
+        const animate = Element.prototype.animate;
+        const start = OscillatorNode.prototype.start;
+        const stop = OscillatorNode.prototype.stop;
+        window.timings = [];
+        window.audioEvents = [];
+        Element.prototype.animate = function (frames, options) {
+          window.timings.push([this.classList[0], options.duration, options.delay ?? 0]);
+          return animate.call(this, frames, options);
+        };
+        OscillatorNode.prototype.start = function (at) {
+          window.audioEvents.push(['start', this.type]);
+          return start.call(this, at);
+        };
+        OscillatorNode.prototype.stop = function (at) {
+          if (at === undefined) window.audioEvents.push(['cancel', this.type]);
+          return stop.call(this, at);
+        };
+      });
+      const gear = page.getByRole('button', { name: 'せってい' });
+      const dialog = page.getByRole('dialog', { name: 'せってい' });
+      const sound = dialog.getByRole('button', { name: 'おと' });
+      const speed = name => dialog.getByRole('radio', { name, exact: true });
+      const close = () => dialog.getByRole('button', { name: 'とじる' }).click();
+      const reset = dialog.getByRole('button', { name: 'はじめの せっていに もどす' });
+      const choose = () => page.locator('[data-choice="9"]').click();
+      const next = page.locator('.next');
+      const historyKey = 'block81.multiplication.stage3.history';
+      await page.goto(origin + productionPath);
+      assert.equal(await page.locator('#offline-ready').isVisible(), false);
+      await gear.click();
+      assert.equal(await speed('ふつう').isChecked(), true);
+      assert.equal(await sound.getAttribute('aria-pressed'), 'true');
+      await speed('すこし はやい').check();
+      await close();
+      assert.equal(await gear.evaluate(button => button === document.activeElement), true);
+      await page.locator('[data-stage="3"]').click();
+      await choose();
+      await page.waitForFunction(() => window.audioEvents.length === 9);
+      await gear.click();
+      assert.equal(await reset.count(), 0);
+      await sound.click();
+      await speed('はやい').check();
+      await next.waitFor();
+      assert.equal(await dialog.evaluate(d => d.contains(document.activeElement)), true);
+      const readTimings = () => page.evaluate(() => window.timings.splice(0));
+      const expected = factor => [
+        ['placed', 330 * factor, 0],
+        ...Array.from({ length: 9 }, (_, index) => ['column-color', 100 * factor, 32 + index * (45 * factor)]),
+        ['placed', 180 * factor, 0],
+        ['rainbow-block', 350 * factor, 0],
+      ];
+      assert.deepEqual(await readTimings(), expected(.85));
+      const readAudio = () => page.evaluate(() => window.audioEvents.splice(0));
+      const audio = await readAudio();
+      assert.equal(audio.filter(([event]) => event === 'start').length, 9);
+      assert.ok(audio.some(([event, type]) => event === 'cancel' && type === 'custom'));
+      await close();
+      assert.equal(await gear.evaluate(button => button === document.activeElement), true);
+      assert.equal(await page.locator('.score strong').textContent(), '1');
+      await next.click();
+      await choose();
+      await next.waitFor();
+      const fastTimings = await readTimings();
+      assert.deepEqual(fastTimings, expected(.7));
+      assert.deepEqual(await readAudio(), []);
+      await gear.click();
+      await sound.click();
+      assert.deepEqual(await readAudio(), []);
+      await close();
+      await next.click();
+      await choose();
+      await page.locator('.rainbow-block').waitFor();
+      await gear.click();
+      await sound.click();
+      await next.waitFor();
+      assert.deepEqual(await readTimings(), fastTimings);
+      assert.ok((await readAudio()).some(([event, type]) => event === 'cancel' && type === 'sine'));
+      const history = await page.evaluate(key => localStorage.getItem(key), historyKey);
+      assert.equal(JSON.parse(history).length, 3);
+
+      await page.reload();
+      await gear.click();
+      assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+      assert.equal(await speed('はやい').isChecked(), true);
+      await reset.click();
+      const confirmation = page.getByRole('dialog', { name: 'はじめの せっていに もどす？' });
+      const no = confirmation.getByRole('button', { name: 'いいえ' });
+      assert.equal(await no.evaluate(button => button === document.activeElement), true);
+      await no.click();
+      assert.equal(await speed('はやい').isChecked(), true);
+      await reset.click();
+      await confirmation.getByRole('button', { name: 'はい' }).click();
+      assert.equal(await speed('ふつう').isChecked(), true);
+      assert.equal(await sound.getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.evaluate(key => localStorage.getItem(key), historyKey), history);
+
+      await page.goto(origin + previewPaths[0]);
+      await gear.click();
+      await sound.click();
+      await speed('はやい').check();
+      await page.goto(origin + previewPaths[1]);
+      await gear.click();
+      assert.equal(await sound.getAttribute('aria-pressed'), 'true');
+      assert.equal(await speed('ふつう').isChecked(), true);
+      await page.goto(origin + productionPath);
+      await gear.click();
+      assert.equal(await sound.getAttribute('aria-pressed'), 'true');
+      assert.equal(await speed('ふつう').isChecked(), true);
+      await page.waitForFunction(() => navigator.serviceWorker.controller);
+      await page.context().setOffline(true);
+      await page.reload();
+      await gear.click();
+      await sound.click();
+      assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+      await page.evaluate(() => localStorage.setItem('block81.settings', '{"sound":"off","speed":"turbo"}'));
+      await page.reload();
+      await gear.click();
+      assert.equal(await sound.getAttribute('aria-pressed'), 'true');
+      assert.equal(await speed('ふつう').isChecked(), true);
+      await page.addInitScript(() => {
+        Object.defineProperty(window, 'localStorage', { get() { throw new Error('storage unavailable'); } });
+      });
+      await page.reload();
+      await gear.click();
+      await sound.click();
+      await speed('はやい').check();
+      await close();
+      await gear.click();
+      assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+      assert.equal(await speed('はやい').isChecked(), true);
+    } finally {
+      await page.close();
+    }
+  });
 
   await t.test('fixed gloss and pentatonic column sounds work in gameplay and offline', async () => {
     const page = await browser.newPage({ viewport: { width: 320, height: 568 } });

@@ -1,4 +1,5 @@
 import { compareAnswer, factors, makeQuestion, type Factor } from './game';
+import { initializeSettings } from './settings';
 import { saveMultiplicationCompletion, type Attempt } from './storage';
 import './style.css';
 
@@ -11,8 +12,14 @@ let screen = 0;
 let audio: AudioContext | undefined;
 let answerSound: GainNode | undefined;
 let columnTimbre: PeriodicWave | undefined;
+const answerTones = new Set<OscillatorNode>();
+const settings = initializeSettings(base, enabled => {
+  if (enabled) prepareSound();
+  else stopAnswerSound();
+});
 
 function prepareSound() {
+  if (!settings.soundEnabled) return;
   try {
     audio ??= new AudioContext();
     if (audio.state === 'suspended') void audio.resume().catch(() => undefined);
@@ -22,7 +29,7 @@ function prepareSound() {
 }
 
 function playSuccess() {
-  if (!audio || audio.state !== 'running') return;
+  if (!settings.soundEnabled || !audio || audio.state !== 'running') return;
   const context = audio;
   const output = answerSoundOutput(context);
   const start = context.currentTime;
@@ -35,6 +42,7 @@ function playSuccess() {
     volume.gain.linearRampToValueAtTime(0.09, at + 0.012);
     volume.gain.linearRampToValueAtTime(0, at + 0.15);
     tone.connect(volume).connect(output);
+    trackTone(tone);
     tone.start(at);
     tone.stop(at + 0.15);
   });
@@ -51,10 +59,17 @@ function answerSoundOutput(context: AudioContext) {
 function stopAnswerSound() {
   answerSound?.disconnect();
   answerSound = undefined;
+  for (const tone of answerTones) tone.stop();
+  answerTones.clear();
+}
+
+function trackTone(tone: OscillatorNode) {
+  answerTones.add(tone);
+  tone.onended = () => { answerTones.delete(tone); };
 }
 
 function playColumns(delays: number[]) {
-  if (!audio || audio.state !== 'running') return 0;
+  if (!settings.soundEnabled || !audio || audio.state !== 'running') return;
   const context = audio;
   const output = answerSoundOutput(context);
   const timbre = columnTimbre ??= context.createPeriodicWave(
@@ -76,10 +91,10 @@ function playColumns(delays: number[]) {
     gain.linearRampToValueAtTime(.072, at + .004);
     gain.exponentialRampToValueAtTime(.011, at + .023);
     gain.exponentialRampToValueAtTime(.0002, at + .18);
+    trackTone(tone);
     tone.start(at);
     tone.stop(at + .19);
   });
-  return columnAudioLeadMs;
 }
 
 function blocks(rows: number, columns: number) {
@@ -174,6 +189,7 @@ function renderQuestion(stage: Factor) {
 
     const choice = Number(button.dataset.choice) as Factor;
     const result = compareAnswer(choice, answer);
+    const durationMultiplier = result === 'correct' ? settings.durationMultiplier : 1;
     attempts.push({ selected: choice, correct: result === 'correct' });
     const overflowColumns = Math.max(0, choice - answer);
     const source = button.querySelector<HTMLElement>('.choice-blocks')!;
@@ -197,7 +213,7 @@ function renderQuestion(stage: Factor) {
         boardArea.style.setProperty('--overflow-columns', String(overflowColumns));
       }
       const timing = {
-        duration: reduced.matches ? 0 : 330,
+        duration: reduced.matches ? 0 : 330 * durationMultiplier,
         easing: 'ease-in-out',
       };
       const blockMove = placed.animate([
@@ -223,9 +239,9 @@ function renderQuestion(stage: Factor) {
       app.querySelector('.unknown')!.textContent = String(answer);
       app.querySelector('.score strong')!.textContent = String(correct);
       if (!reduced.matches) {
-        const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
+        const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1)) * durationMultiplier;
         const delays = Array.from({ length: answer }, (_, index) => index * interval);
-        const lead = playColumns(delays);
+        playColumns(delays);
         const colorStart = document.timeline.currentTime;
         await Promise.all([...placed.children].map((column, index) => {
           const color = document.createElement('span');
@@ -234,8 +250,8 @@ function renderQuestion(stage: Factor) {
           color.style.backgroundPositionX = answer === 1 ? '0%' : `${index * 100 / (answer - 1)}%`;
           column.prepend(color);
           const animation = color.animate([{ opacity: 0 }, { opacity: 1 }], {
-            delay: lead + delays[index],
-            duration: 100,
+            delay: columnAudioLeadMs + delays[index],
+            duration: 100 * durationMultiplier,
             easing: 'ease-out',
             fill: 'backwards',
           });
@@ -249,7 +265,7 @@ function renderQuestion(stage: Factor) {
         await placed.animate([
           { columnGap: 'var(--column-gap)' },
           { columnGap: '0px' },
-        ], { duration: 180, easing: 'ease-in-out', fill: 'forwards' }).finished;
+        ], { duration: 180 * durationMultiplier, easing: 'ease-in-out', fill: 'forwards' }).finished;
         if (currentScreen !== screen) return;
       }
       const mergedColumn = placed.firstElementChild!.getBoundingClientRect();
@@ -269,13 +285,13 @@ function renderQuestion(stage: Factor) {
           { transform: 'scale(1.10)', offset: .39 },
           { transform: 'scale(.97)', offset: .68 },
           { transform: 'scale(1)' },
-        ], { duration: 350, easing: 'ease-out' }).finished;
+        ], { duration: 350 * durationMultiplier, easing: 'ease-out' }).finished;
         if (currentScreen !== screen) return;
       }
       choicesPanel.hidden = true;
       success.hidden = false;
       next.hidden = false;
-      next.focus();
+      if (!settings.open) next.focus();
       return;
     }
 
