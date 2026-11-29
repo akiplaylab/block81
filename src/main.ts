@@ -177,9 +177,9 @@ function playColumns(delays: number[]) {
   });
 }
 
-function blocks(rows: number, columns: number) {
-  return Array.from({ length: columns }, () =>
-    `<span class="column">${'<span class="tile"></span>'.repeat(rows)}</span>`
+function blocks(rows: number, columns: number, hasBase = false) {
+  return Array.from({ length: columns }, (_, index) =>
+    `<span class="column${hasBase && index === 0 ? ' base-column' : ''}">${'<span class="tile"></span>'.repeat(rows)}</span>`
   ).join('');
 }
 
@@ -270,8 +270,8 @@ function renderHome(moveFocus = false) {
         <span aria-hidden="true">ブ</span><span aria-hidden="true">ロ</span><span aria-hidden="true">ッ</span><span aria-hidden="true">ク</span><strong aria-hidden="true">81</strong>
       </h1>
       <div class="brand-example">
-        <p class="equation"><span class="first">2</span> <span>×</span> <span class="unknown">?</span> <span>=</span> <span>6</span></p>
-        <div class="brand-blocks solid" role="img" aria-label="たてに 2 こずつ、よこに 3 れつの ブロック。6 こ">${blocks(2, 3)}</div>
+        <p class="equation"><span class="first">2</span> <span>×</span> <span class="unknown">?</span> <span>=</span> <span>10</span></p>
+        <div class="brand-blocks" role="img" aria-label="たて 2 この あおい ブロック 1 れつと、ます 4 れつ。ぜんぶで 10 こ">${blocks(2, 5, true)}</div>
       </div>
       <div class="stage-picker">
         <h2 id="stage-label">どの だんで あそぶ？</h2>
@@ -326,8 +326,8 @@ function renderQuestion(fixedStage?: Factor) {
       <h1 class="equation" tabindex="-1" aria-live="polite" aria-atomic="true"><span class="first">${stage}</span> <span>×</span> <span class="unknown">?</span> <span>=</span> <span>${product}</span></h1>
       <div class="reward">
         <div class="board-area">
-          <div class="board" role="img" aria-label="たてに ${stage} こずつ、よこに ${answer} れつの ます。${product} こ" style="--rows:${stage}; --columns:${answer}; --digits:${String(product).length}">
-            ${blocks(stage, answer)}
+          <div class="board" role="img" aria-label="たて ${stage} この あおい ブロック 1 れつ${answer > 1 ? `と、ます ${answer - 1} れつ` : ''}。ぜんぶで ${product} こ" style="--rows:${stage}; --columns:${answer}; --digits:${String(product).length}">
+            ${blocks(stage, answer, true)}
             <span class="rainbow-block" hidden><span>${product}</span></span>
           </div>
         </div>
@@ -339,7 +339,7 @@ function renderQuestion(fixedStage?: Factor) {
       <button type="button" class="next primary" hidden>つぎへ</button>
       <div class="choices" aria-label="こたえ">
         ${choices.map(choice => `<button type="button" class="choice" data-choice="${choice}" aria-label="${choice} まとまり">
-          <strong>${choice}</strong><span class="choice-blocks solid" aria-hidden="true">${blocks(stage, choice)}</span>
+          <strong>${choice}</strong><span class="choice-blocks solid" aria-hidden="true">${blocks(stage, choice, true)}</span>
         </button>`).join('')}
       </div>
       <div class="keypad" role="group" aria-label="すうじキー" hidden>
@@ -388,17 +388,18 @@ function renderQuestion(fixedStage?: Factor) {
     }
   }
 
-  function placeBlocks(button: HTMLButtonElement, choice: Factor, result: ReturnType<typeof compareAnswer>) {
+  function placeTrialBlocks(button: HTMLButtonElement, choice: Factor) {
     const overflowColumns = Math.max(0, choice - answer);
     const source = button.querySelector<HTMLElement>('.choice-blocks')!;
     const placed = source.cloneNode(true) as HTMLElement;
-    placed.className = 'placed solid';
-    if (result === 'correct') placed.classList.add('correct-placement');
+    placed.className = 'placed trial-placement solid';
+    placed.firstElementChild!.remove();
     board.append(placed);
     source.style.visibility = 'hidden';
 
     async function moveToBoard() {
-      const from = source.getBoundingClientRect();
+      const from = source.children[1].getBoundingClientRect();
+      const fromRight = source.getBoundingClientRect().right;
       const to = placed.getBoundingClientRect();
       const fromPadding = getComputedStyle(boardArea).paddingRight;
       if (overflowColumns > 0) {
@@ -407,14 +408,7 @@ function renderQuestion(fixedStage?: Factor) {
       if (reduced.matches) return;
 
       const translate = `${from.left - to.left}px ${from.top - to.top}px`;
-      const scale = `${from.width / to.width} ${from.height / to.height}`;
-      if (result === 'correct') {
-        await placed.animate([
-          { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` },
-          { transform: 'none' },
-        ], { duration: 231, easing: 'ease-in-out' }).finished;
-        return;
-      }
+      const scale = `${(fromRight - from.left) / to.width} ${from.height / to.height}`;
 
       const flight = { duration: 210, easing: 'cubic-bezier(.24,.78,.24,1)' };
       const position = placed.animate([{ translate }, { translate: '0 0' }], flight);
@@ -471,33 +465,41 @@ function renderQuestion(fixedStage?: Factor) {
     ], { duration, easing: 'ease-in-out', fill: 'forwards' });
   }
 
-  async function mergePlacedBlocks(placed: HTMLElement) {
+  async function expandAndMergeBlocks(placed: HTMLElement) {
     if (reduced.matches) return;
     const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
     const delays = Array.from({ length: answer }, (_, index) => index * interval);
     const colorDuration = 70;
-    const singleColumnMerge = answer === 1 ? animateMerge(placed, columnAudioLeadMs + colorDuration) : undefined;
+    const columns = [...placed.children];
+    const baseLeft = columns[0].getBoundingClientRect().left;
     playColumns(delays);
     const colorStart = document.timeline.currentTime;
-    if (singleColumnMerge && colorStart !== null) singleColumnMerge.startTime = colorStart;
-    await Promise.all([
-      singleColumnMerge?.finished,
-      ...[...placed.children].map((column, index) => {
-        const color = document.createElement('span');
-        color.className = 'column-color';
-        color.style.backgroundSize = `${answer * 100}% 100%`;
-        color.style.backgroundPositionX = answer === 1 ? '0%' : `${index * 100 / (answer - 1)}%`;
-        column.prepend(color);
-        const animation = color.animate([{ opacity: 0 }, { opacity: 1 }], {
-          delay: columnAudioLeadMs + delays[index],
-          duration: colorDuration,
-          easing: 'ease-out',
-          fill: 'backwards',
-        });
+    await Promise.all(columns.flatMap((column, index) => {
+      const color = document.createElement('span');
+      color.className = 'column-color';
+      color.style.backgroundSize = `${answer * 100}% 100%`;
+      color.style.backgroundPositionX = answer === 1 ? '0%' : `${index * 100 / (answer - 1)}%`;
+      column.prepend(color);
+      const animation = color.animate([{ opacity: 0 }, { opacity: 1 }], {
+        delay: columnAudioLeadMs + delays[index],
+        duration: colorDuration,
+        easing: 'ease-out',
+        fill: 'backwards',
+      });
+      const animations = [animation];
+      if (index > 0) {
+        const offset = baseLeft - column.getBoundingClientRect().left;
+        animations.push(column.animate([
+          { translate: `${offset}px 0`, opacity: 0 },
+          { translate: '0 0', opacity: 1 },
+        ], { delay: delays[index - 1], duration: columnAudioLeadMs + (delays[index] - delays[index - 1]),
+          easing: 'ease-out', fill: 'backwards' }));
+      }
+      return animations.map(animation => {
         if (colorStart !== null) animation.startTime = colorStart;
         return animation.finished;
-      }),
-    ]);
+      });
+    }));
     if (currentScreen === screen && answer > 1 && !reduced.matches) await animateMerge(placed, 126).finished;
   }
 
@@ -531,9 +533,10 @@ function renderQuestion(fixedStage?: Factor) {
 
     const result = compareAnswer(choice, answer);
     attempts.push({ selected: choice, correct: result === 'correct' });
-    const placement = game.dataset.method === 'blocks' ? placeBlocks(button, choice, result) : undefined;
-    if (placement) await placement.moveToBoard();
-    else if (result === 'correct' && !reduced.matches) {
+    const showBlocks = game.dataset.method === 'blocks';
+    const trial = showBlocks && result !== 'correct' && choice > 1 ? placeTrialBlocks(button, choice) : undefined;
+    if (trial) await trial.moveToBoard();
+    else if (!showBlocks && result === 'correct' && !reduced.matches) {
       await flyAnswerNumber(button.querySelector('strong') ?? button, unknown);
     }
     if (currentScreen !== screen) return;
@@ -542,15 +545,22 @@ function renderQuestion(fixedStage?: Factor) {
       saveMultiplicationCompletion(base, question, attempts, startedAt);
       correct++;
       game.querySelector('.score strong')!.textContent = String(correct);
-      if (placement) await mergePlacedBlocks(placement.placed);
+      let placed: HTMLElement | undefined;
+      if (showBlocks) {
+        placed = document.createElement('span');
+        placed.className = 'placed solid correct-placement';
+        placed.innerHTML = blocks(stage, answer);
+        board.append(placed);
+        await expandAndMergeBlocks(placed);
+      }
       if (currentScreen !== screen) return;
-      showCompletion(placement?.placed);
+      showCompletion(placed);
       locked = false;
       if (!settings.open) next.focus({ preventScroll: true });
       return;
     }
 
-    placement?.placed.classList.add('trial');
+    trial?.placed.classList.add('trial');
     status.textContent = result === 'short' ? 'ちょっと たりないね' : 'ちょっと おおいね';
     playFeedbackNotes([440, 329.63], .08, .0576);
     const shake = reduced.matches ? undefined : button.animate([
@@ -563,7 +573,7 @@ function renderQuestion(fixedStage?: Factor) {
       window.clearTimeout(timer);
       shake?.cancel();
       trialShake = undefined;
-      placement?.clear();
+      trial?.clear();
       status.textContent = '';
       clearTrial = undefined;
     };

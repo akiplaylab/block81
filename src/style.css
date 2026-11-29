@@ -219,6 +219,8 @@ header {
 }
 
 .placed { position: absolute; top: var(--board-padding); left: var(--board-padding); transform-origin: top left; z-index: 2; }
+.trial-placement { left: calc(var(--board-padding) + var(--cell) + var(--column-gap)); }
+.board:has(> .correct-placement) > .base-column { visibility: hidden; }
 .merging .placed {
   right: var(--board-padding);
   justify-content: center;
@@ -596,22 +598,22 @@ body:has(#random-editor[open]) .random-card {
 }
 .tile { display: block; width: var(--cell); height: var(--cell); }
 .tile + .tile { border-top: 1px solid #21376233; }
-.board > .column {
+.board > .column:not(.base-column), .brand-blocks > .column:not(.base-column) {
   background: #deebf9;
   box-shadow: inset 0 2px 4px #587bae40;
 }
-.board > .column::after {
+.board > .column:not(.base-column)::after, .brand-blocks > .column:not(.base-column)::after {
   content: "";
   position: absolute;
   inset: 0;
   border: 1px dashed #6b8bb6;
   border-radius: inherit;
 }
-.solid .column {
+.solid .column, .base-column {
   background: linear-gradient(150deg, var(--light), var(--mid) 48%, var(--dark));
   box-shadow: inset 0 0 0 1px var(--edge), inset 0 2px 1px #ffffff85, inset 0 -3px 0 #63377721, 0 2px 4px #51699b36;
 }
-.solid .column::before {
+.solid .column::before, .base-column::before {
   content: "";
   position: absolute;
   inset: calc(var(--cell) * .12) auto auto calc(var(--cell) * .13);
@@ -625,10 +627,6 @@ body:has(#random-editor[open]) .random-card {
 .brand-blocks {
   --cell: clamp(23px, min(10vw, 4.3dvh), 52px);
   --column-gap: clamp(4px, 1.6vw, 9px);
-  --light: #78e0ff;
-  --mid: #2bacf4;
-  --dark: #1772df;
-  --edge: #1678d5;
   padding: clamp(8px, 1.5dvh, 16px);
   border: 2px solid white;
   border-radius: clamp(14px, 5vw, 25px);
@@ -636,19 +634,13 @@ body:has(#random-editor[open]) .random-card {
   box-shadow: 0 5px 0 #77a2d752, 0 10px 24px #638bc635;
 }
 .brand-blocks .tile + .tile { border-color: #21376255; }
-.brand-blocks .column:last-child {
-  --light: #ffe49c;
-  --mid: #ffbb4a;
-  --dark: #ff9125;
-  --edge: #dc7616;
-}
 .choice-blocks, .placed, .preview-blocks {
   --light: #ffe49c;
   --mid: #ffbb4a;
   --dark: #ff9125;
   --edge: #dc7616;
 }
-.correct-placement {
+.base-column, .correct-placement {
   --light: #78e0ff;
   --mid: #2bacf4;
   --dark: #1772df;

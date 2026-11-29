@@ -93,8 +93,10 @@ test('the board, retry, progression, offline play and preview isolation work in 
           window.answerFlights = [];
           Element.prototype.animate = function (frames, options) {
             if (this.matches('.number-flyer')) window.answerFlights.push('number');
-            if (this.matches('.correct-placement') && !this.closest('.board').classList.contains('merging')) {
-              window.answerFlights.push('blocks');
+            if (this.matches('.correct-placement > .column')) {
+              const base = this.parentElement.firstElementChild.getBoundingClientRect();
+              const destination = this.getBoundingClientRect();
+              window.answerFlights.push(parseFloat(frames[0].translate) === base.left - destination.left);
             }
             return animate.call(this, frames, options);
           };
@@ -165,7 +167,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           await submitCorrect();
           await next.waitFor();
           assert.deepEqual(await page.evaluate(() => window.answerFlights.splice(0)),
-            reducedMotion === 'reduce' ? [] : [method === 'blocks' ? 'blocks' : 'number']);
+            reducedMotion === 'reduce' ? [] : showBlocks ? Array(answer - 1).fill(true) : ['number']);
           if (reducedMotion === 'reduce') {
             assert.equal(await rainbow.evaluate(block => block.getAnimations().length), 0);
             assert.equal(await equation.evaluate(node => node.getAnimations().length), 0);
@@ -648,12 +650,13 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await page.evaluate(() => localStorage.setItem('block81:/block81/:correct', '42'));
         assert.equal(await page.locator('.score').count(), 0);
         const home = page.locator('.home');
-        assert.equal(await home.locator('.equation').textContent(), '2 × ? = 6');
+        assert.equal(await home.locator('.equation').textContent(), '2 × ? = 10');
         assert.deepEqual(await home.locator('.brand-blocks .column').evaluateAll(columns =>
-          columns.map(column => column.querySelectorAll('.tile').length)), [2, 2, 2]);
+          columns.map(column => column.querySelectorAll('.tile').length)), [2, 2, 2, 2, 2]);
         assert.deepEqual(await home.locator('.brand-blocks .column').evaluateAll(columns =>
-          columns.map(column => getComputedStyle(column).getPropertyValue('--mid').trim())),
-        ['#2bacf4', '#2bacf4', '#ffbb4a']);
+          columns.map(column => [getComputedStyle(column).getPropertyValue('--mid').trim(),
+            getComputedStyle(column, '::after').borderTopStyle])),
+        [['#2bacf4', 'none'], ...Array.from({ length: 4 }, () => ['', 'dashed'])]);
         assert.equal(await home.getByRole('heading', { name: 'どの だんで あそぶ？' }).count(), 1);
         const random = home.getByRole('button', { name: 'ランダム', exact: true });
         const stages = home.locator('[data-stage]');
@@ -805,7 +808,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await status.filter({ hasText: 'たりない' }).waitFor();
         assert.equal(await rainbow.isVisible(), false);
         assert.deepEqual(await page.locator('.choices').boundingBox(), choicesRect);
-        assert.equal(await board.locator('.placed .tile').count(), 6);
+        assert.equal(await board.locator('.placed .tile').count(), 3);
         assert.equal(await board.locator(':scope > .column .tile').count(), 9);
         assert.equal(await score.textContent(), '0');
         await page.locator('[data-choice="2"]:not([aria-disabled])').waitFor();
@@ -828,7 +831,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
             slot: document.querySelector('.unknown').textContent,
           };
         });
-        assert.deepEqual(flight, { count: 0, slot: '?' });
+        assert.deepEqual(flight, { count: 0, slot: '3' });
         if (viewport.width === 768) await page.waitForFunction(() => document.querySelector('.completion-burst'));
         const burst = page.locator('.completion-burst');
         if (viewport.width === 768) {
@@ -908,7 +911,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.ok(compactArea.height - compactBoard.height < 8);
         const columns = board.locator(':scope > .column');
         assert.deepEqual(await columns.evaluateAll(items => items.map(item => item.childElementCount)), [4, 4, 4]);
-        assert.equal(await columns.first().evaluate(column => getComputedStyle(column, '::after').borderTopStyle), 'dashed');
+        assert.equal(await columns.first().evaluate(column => getComputedStyle(column, '::after').borderTopStyle), 'none');
+        assert.equal(await columns.nth(1).evaluate(column => getComputedStyle(column, '::after').borderTopStyle), 'dashed');
         const connected = column => {
           const tiles = [...column.children];
           const bounds = column.getBoundingClientRect();
@@ -930,7 +934,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await status.filter({ hasText: 'たりない' }).waitFor();
         const short = await board.locator('.placed').boundingBox();
         const firstColumn = await columns.first().boundingBox();
-        assert.ok(Math.abs(short.x - firstColumn.x) <= 4);
+        assert.ok(Math.abs(short.x - (await columns.nth(1).boundingBox()).x) < 1);
         assert.equal(short.y, firstColumn.y);
         assert.ok(short.x + short.width < (await columns.last().boundingBox()).x);
         assert.equal(await board.locator('.trial').evaluate(trial => getComputedStyle(trial).opacity), '0.76');
@@ -979,7 +983,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         }
         await checkCompletion(4, 3);
         const tileWidth = await columns.first().evaluate(column => column.getBoundingClientRect().width);
-        for (const [stage, answer] of [[1, 1], [4, 1], [9, 1], [1, 9], [5, 1], [5, 2], [5, 3], [5, 5], [5, 9], [3, 4], [6, 6], [9, 9]]) {
+        for (const [stage, answer] of [[1, 1], [4, 1], [9, 1], [1, 9], [5, 1], [5, 2], [5, 3], [5, 5], [5, 7], [5, 8], [5, 9], [3, 4], [6, 6], [9, 9]]) {
           await page.locator('.home-button').click();
           await page.evaluate(answer => {
             let first = true;
@@ -992,6 +996,9 @@ test('the board, retry, progression, offline play and preview isolation work in 
           await page.locator(`[data-stage="${stage}"]`).click();
           assert.deepEqual(await board.locator(':scope > .column').evaluateAll(items =>
             items.map(item => item.childElementCount)), Array(answer).fill(stage));
+          assert.deepEqual(await answerButton(answer).locator('.column').evaluateAll(items =>
+            items.map(item => getComputedStyle(item).getPropertyValue('--mid').trim())),
+          ['#2bacf4', ...Array(answer - 1).fill('#ffbb4a')]);
           assert.equal((await board.locator(':scope > .column .tile').first().boundingBox()).width, tileWidth);
           const choiceHeights = await page.locator('.choice').evaluateAll(items =>
             items.map(item => item.getBoundingClientRect().height));
@@ -1020,7 +1027,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
               };
             }).then(handle => handle.jsonValue());
             assert.ok(coloring.gap > 0);
-            assert.equal(coloring.moving, answer === 1);
+            assert.equal(coloring.moving, false);
             const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
             const lead = coloring.colors[0].delay;
             assert.ok(lead === 0 || lead === 32);
@@ -1178,8 +1185,10 @@ test('the board, retry, progression, offline play and preview isolation work in 
       assert.equal(await dialog.evaluate(d => d.contains(document.activeElement)), true);
       const readTimings = () => page.evaluate(() => window.timings.splice(0));
       const expected = [
-        ['placed', 231, 0],
-        ...Array.from({ length: 9 }, (_, index) => ['column-color', 70, 32 + index * 31.5]),
+        ...Array.from({ length: 9 }, (_, index) => [
+          ['column-color', 70, 32 + index * 31.5],
+          ...(index ? [['column', 63.5, (index - 1) * 31.5]] : []),
+        ]).flat(),
         ['placed', 126, 0],
       ];
       assert.deepEqual(await readTimings(), expected);
@@ -1201,11 +1210,17 @@ test('the board, retry, progression, offline play and preview isolation work in 
       assert.deepEqual(await readAudio(), []);
       await close();
       await next.click();
+      await page.evaluate(() => {
+        document.addEventListener('animationstart', function muteOnCompletion(event) {
+          if (event.animationName !== 'completion-pop') return;
+          document.removeEventListener('animationstart', muteOnCompletion);
+          document.querySelector('#settings-open').click();
+          document.querySelector('#sound').click();
+        }, { signal: AbortSignal.timeout(5000) });
+      });
       await choose();
-      await page.locator('.rainbow-block').waitFor();
-      await gear.click();
-      await sound.click();
       await next.waitFor();
+      await dialog.waitFor();
       assert.deepEqual(await readTimings(), fastTimings);
       assert.ok((await readAudio()).some(([event, type]) => event === 'cancel' && type === 'sine'));
       const history = await page.evaluate(key => localStorage.getItem(key), historyKey);
@@ -1346,9 +1361,10 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await page.locator('.result').waitFor();
         const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
         assert.deepEqual(await takeTimings(), [
-          ['placed', 231, 0],
-          ...(answer === 1 ? [['placed', 102, 0]] : []),
-          ...Array.from({ length: answer }, (_, index) => ['column-color', 70, 32 + index * interval]),
+          ...Array.from({ length: answer }, (_, index) => [
+            ['column-color', 70, 32 + index * interval],
+            ...(index ? [['column', 32 + interval, (index - 1) * interval]] : []),
+          ]).flat(),
           ...(answer > 1 ? [['placed', 126, 0]] : []),
         ]);
         const notes = await takeNotes();
