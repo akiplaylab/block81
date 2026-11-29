@@ -253,6 +253,12 @@ header {
   background: var(--rainbow);
   box-shadow: 0 0 0 2px #a975e0, inset 0 0 0 var(--frame-width) #fff, inset 0 3px 0 #ffffff91, 0 0 16px #ffd769;
 }
+.rainbow-block.popping { animation: completion-pop 350ms ease-out both; }
+@keyframes completion-pop {
+  0%, 100% { transform: scale(1); }
+  39% { transform: scale(1.10); }
+  68% { transform: scale(.97); }
+}
 
 main { position: relative; }
 
@@ -546,7 +552,7 @@ body:has(#random-editor[open]) .random-card {
   color: hsl(var(--hue), 95%, 60%);
   font-size: clamp(16px, 4vw, 34px);
   text-shadow: 0 0 5px white, 0 0 10px white;
-  animation: completion-burst 469ms ease-out both;
+  animation: completion-burst 670ms ease-out both;
 }
 @keyframes completion-burst {
   from { transform: translate(-50%, -50%) scale(.25); opacity: 0; }
@@ -554,6 +560,7 @@ body:has(#random-editor[open]) .random-card {
   to { transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(65deg) scale(.55); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .rainbow-block.popping { animation: none; }
   .completion-burst { visibility: hidden; }
 }
 .reward {

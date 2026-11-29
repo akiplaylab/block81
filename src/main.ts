@@ -426,13 +426,48 @@ function renderQuestion(fixedStage?: Factor) {
     if (currentScreen === screen) unknown.textContent = String(answer);
   }
 
+  function setCompletedLayout(completed: boolean) {
+    board.classList.toggle('completed', completed);
+    rainbow.hidden = !completed;
+    choicesPanel.hidden = completed || game.dataset.method === 'input';
+    keypad.hidden = completed || game.dataset.method !== 'input';
+    success.hidden = !completed;
+    next.hidden = !completed;
+  }
+
+  function animateMerge(placed: HTMLElement, duration: number) {
+    board.classList.add('merging');
+    placed.style.columnGap = '0px';
+    const origin = placed.getBoundingClientRect();
+    const column = placed.firstElementChild!.getBoundingClientRect();
+    placed.style.removeProperty('column-gap');
+
+    setCompletedLayout(true);
+    const target = rainbow.getBoundingClientRect();
+    setCompletedLayout(false);
+
+    const scaleX = target.width / (column.width * answer);
+    const scaleY = target.height / column.height;
+    const x = target.left - origin.left - (column.left - origin.left) * scaleX;
+    const y = target.top - origin.top - (column.top - origin.top) * scaleY;
+    return placed.animate([
+      { columnGap: 'var(--column-gap)', translate: '0 0', scale: '1' },
+      { columnGap: '0px', translate: `${x}px ${y}px`, scale: `${scaleX} ${scaleY}` },
+    ], { duration, easing: 'ease-in-out', fill: 'forwards' });
+  }
+
   async function mergePlacedBlocks(placed: HTMLElement) {
-    if (!reduced.matches) {
-      const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
-      const delays = Array.from({ length: answer }, (_, index) => index * interval);
-      playColumns(delays);
-      const colorStart = document.timeline.currentTime;
-      await Promise.all([...placed.children].map((column, index) => {
+    if (reduced.matches) return;
+    const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
+    const delays = Array.from({ length: answer }, (_, index) => index * interval);
+    const colorDuration = 70;
+    const singleColumnMerge = answer === 1 ? animateMerge(placed, columnAudioLeadMs + colorDuration) : undefined;
+    playColumns(delays);
+    const colorStart = document.timeline.currentTime;
+    if (singleColumnMerge && colorStart !== null) singleColumnMerge.startTime = colorStart;
+    await Promise.all([
+      singleColumnMerge?.finished,
+      ...[...placed.children].map((column, index) => {
         const color = document.createElement('span');
         color.className = 'column-color';
         color.style.backgroundSize = `${answer * 100}% 100%`;
@@ -440,45 +475,27 @@ function renderQuestion(fixedStage?: Factor) {
         column.prepend(color);
         const animation = color.animate([{ opacity: 0 }, { opacity: 1 }], {
           delay: columnAudioLeadMs + delays[index],
-          duration: 70,
+          duration: colorDuration,
           easing: 'ease-out',
           fill: 'backwards',
         });
         if (colorStart !== null) animation.startTime = colorStart;
         return animation.finished;
-      }));
-      if (currentScreen !== screen) return;
-    }
-    if (answer > 1 && !reduced.matches) {
-      board.classList.add('merging');
-      await placed.animate([
-        { columnGap: 'var(--column-gap)' },
-        { columnGap: '0px' },
-      ], { duration: 126, easing: 'ease-in-out', fill: 'forwards' }).finished;
-    }
+      }),
+    ]);
+    if (currentScreen === screen && answer > 1 && !reduced.matches) await animateMerge(placed, 126).finished;
   }
 
   function showCompletedBoard(placed?: HTMLElement) {
-    const mergedColumn = reduced.matches ? undefined : placed?.firstElementChild?.getBoundingClientRect();
     placed?.remove();
     board.classList.remove('merging');
-    board.classList.add('completed');
     board.setAttribute('aria-label', `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
     boardArea.hidden = false;
-    rainbow.hidden = false;
+    setCompletedLayout(true);
     playFeedbackNotes(completionNotes, .06, .108);
-    if (mergedColumn?.width && mergedColumn.height) {
-      const bounds = rainbow.getBoundingClientRect();
-      if (!bounds.width || !bounds.height) return;
-      const startWidth = mergedColumn.width * answer;
-      const startHeight = mergedColumn.height;
-      const startY = mergedColumn.top + startHeight / 2 - bounds.top - bounds.height / 2;
-      return rainbow.animate([
-        { transform: `translateY(${startY}px) scale(${startWidth / bounds.width}, ${startHeight / bounds.height})` },
-        { transform: 'scale(1.10)', offset: .39 },
-        { transform: 'scale(.97)', offset: .68 },
-        { transform: 'scale(1)' },
-      ], { duration: 245, easing: 'ease-out' }).finished;
+    if (!reduced.matches) {
+      burstCompletion(rainbow);
+      rainbow.classList.add('popping');
     }
   }
 
@@ -506,17 +523,10 @@ function renderQuestion(fixedStage?: Factor) {
       game.querySelector('.score strong')!.textContent = String(correct);
       if (placement) await mergePlacedBlocks(placement.placed);
       if (currentScreen !== screen) return;
-      const completionAnimation = showCompletedBoard(placement?.placed);
-      if (completionAnimation) await completionAnimation;
-      if (currentScreen !== screen) return;
-      choicesPanel.hidden = true;
-      keypad.hidden = true;
-      success.hidden = false;
-      next.hidden = false;
+      showCompletedBoard(placement?.placed);
       locked = false;
       applyAnswerMethod();
       if (!settings.open) next.focus();
-      if (!reduced.matches) burstCompletion(rainbow);
       return;
     }
 
