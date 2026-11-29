@@ -1,10 +1,10 @@
 import { compareAnswer, factors, makeQuestion, type Factor } from './game';
+import { saveMultiplicationCompletion, type Attempt } from './storage';
 import './style.css';
 
 const app = document.querySelector<HTMLElement>('#app')!;
 const base = import.meta.env.BASE_URL;
-const storageKey = `block81:${base}:correct`;
-let correct = readCorrect();
+let correct = 0;
 let screen = 0;
 let audio: AudioContext | undefined;
 
@@ -35,73 +35,65 @@ function playSuccess() {
   });
 }
 
-function readCorrect() {
-  try {
-    const saved = Number(localStorage.getItem(storageKey));
-    if (Number.isSafeInteger(saved) && saved >= 0) return saved;
-  } catch {
-    return 0;
-  }
-  return 0;
-}
-
-function recordCorrect() {
-  correct = Math.max(correct, readCorrect()) + 1;
-  try {
-    localStorage.setItem(storageKey, String(correct));
-  } catch {
-    return;
-  }
-}
-
 function blocks(rows: number, columns: number) {
-  return Array.from({ length: columns }, (_, column) =>
-    `<span class="column">${Array.from({ length: rows }, (_, row) =>
-      `<span class="tile" style="--hue:${(row + column) * 32}"></span>`).join('')}</span>`
+  return Array.from({ length: columns }, () =>
+    `<span class="column">${'<span class="tile"></span>'.repeat(rows)}</span>`
   ).join('');
 }
 
 function renderHome(moveFocus = false) {
   screen++;
+  document.body.classList.remove('playing');
   app.innerHTML = `
     <section class="home">
-      <div class="brand-blocks" aria-hidden="true">${blocks(2, 3)}</div>
-      <h1 tabindex="-1">ブロック <span>81</span></h1>
-      <p>ブロックを ならべて、くくを おぼえよう</p>
-      <h2>どの だんで あそぶ？</h2>
-      <div class="stages">
-        ${factors.map(stage => `<button type="button" data-stage="${stage}" aria-label="${stage} のだん"><strong>${stage}</strong><span>のだん</span></button>`).join('')}
+      <h1 class="logo" tabindex="-1" aria-label="ブロック 81">
+        <span aria-hidden="true">ブ</span><span aria-hidden="true">ロ</span><span aria-hidden="true">ッ</span><span aria-hidden="true">ク</span><strong aria-hidden="true">81</strong>
+      </h1>
+      <div class="brand-blocks solid" aria-hidden="true">${blocks(2, 3)}</div>
+      <div class="stage-picker">
+        <h2 id="stage-label">どの だんで あそぶ？</h2>
+        <div class="stages" role="group" aria-labelledby="stage-label">
+          ${factors.map(stage => `<button type="button" data-stage="${stage}" aria-label="${stage} のだん"><strong>${stage}</strong><span>のだん</span></button>`).join('')}
+        </div>
       </div>
-      <p class="score">せいかい <strong>${correct}</strong> もん</p>
     </section>`;
   for (const button of app.querySelectorAll<HTMLButtonElement>('[data-stage]')) {
-    button.onclick = () => renderQuestion(Number(button.dataset.stage) as Factor);
+    button.onclick = () => {
+      correct = 0;
+      renderQuestion(Number(button.dataset.stage) as Factor);
+    };
   }
   if (moveFocus) app.querySelector('h1')?.focus();
 }
 
 function renderQuestion(stage: Factor) {
   const currentScreen = ++screen;
-  const { answer, product, choices } = makeQuestion(stage);
+  document.body.classList.add('playing');
+  const question = makeQuestion(stage);
+  const { answer, product, choices } = question;
+  const attempts: Attempt[] = [];
+  const startedAt = performance.now();
   let locked = false;
   app.innerHTML = `
     <section class="game">
       <header>
-        <button type="button" class="home-button">もどる</button>
-        <span>${stage} のだん</span>
-        <span class="score">せいかい <strong>${correct}</strong></span>
+        <button type="button" class="home-button utility"><span aria-hidden="true">⌂</span> ホーム</button>
+        <span class="score" aria-live="polite">🌈 × <strong>${correct}</strong></span>
       </header>
-      <h1 class="equation" tabindex="-1">${stage} × <span class="unknown">?</span> = ${product}</h1>
-      <div class="board-area">
-        <div class="board" role="img" aria-label="たてに ${stage} こずつ、よこに ${answer} れつの ます。${product} こ" style="--rows:${stage}; --columns:${answer}; --digits:${String(product).length}">
-          ${blocks(stage, answer)}
-          <span class="rainbow-block" hidden><span>${product}</span></span>
+      <h1 class="equation" tabindex="-1" aria-live="polite" aria-atomic="true"><span class="first">${stage}</span> <span>×</span> <span class="unknown">?</span> <span>=</span> <span>${product}</span></h1>
+      <div class="reward">
+        <div class="board-area">
+          <div class="board" role="img" aria-label="たてに ${stage} こずつ、よこに ${answer} れつの ます。${product} こ" style="--rows:${stage}; --columns:${answer}; --digits:${String(product).length}">
+            ${blocks(stage, answer)}
+            <span class="rainbow-block" hidden><span>${product}</span></span>
+          </div>
         </div>
+        <div class="result" role="status" hidden><span aria-hidden="true">✦</span> できた！ <span aria-hidden="true">✦</span></div>
       </div>
       <div class="feedback">
         <span role="status"></span>
-        <button type="button" class="next" hidden>つぎへ</button>
       </div>
+      <button type="button" class="next primary" hidden>つぎへ</button>
       <div class="choices" aria-label="こたえ">
         ${choices.map(choice => `<button type="button" class="choice" data-choice="${choice}" aria-label="${choice} まとまり">
           <strong>${choice}</strong><span class="choice-blocks solid" aria-hidden="true">${blocks(stage, choice)}</span>
@@ -114,7 +106,8 @@ function renderQuestion(stage: Factor) {
   const rainbow = board.querySelector<HTMLElement>('.rainbow-block')!;
   const choicesPanel = app.querySelector<HTMLElement>('.choices')!;
   const buttons = [...app.querySelectorAll<HTMLButtonElement>('.choice')];
-  const status = app.querySelector<HTMLElement>('[role="status"]')!;
+  const status = app.querySelector<HTMLElement>('.feedback [role="status"]')!;
+  const success = app.querySelector<HTMLElement>('.result')!;
   const next = app.querySelector<HTMLButtonElement>('.next')!;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   app.querySelector<HTMLButtonElement>('.home-button')!.onclick = () => renderHome(true);
@@ -129,6 +122,7 @@ function renderQuestion(stage: Factor) {
 
     const choice = Number(button.dataset.choice) as Factor;
     const result = compareAnswer(choice, answer);
+    attempts.push({ selected: choice, correct: result === 'correct' });
     const overflowColumns = Math.max(0, choice - answer);
     const source = button.querySelector<HTMLElement>('.choice-blocks')!;
     const placed = source.cloneNode(true) as HTMLElement;
@@ -171,10 +165,10 @@ function renderQuestion(stage: Factor) {
     await move(true);
     if (currentScreen !== screen) return;
     if (result === 'correct') {
-      recordCorrect();
+      saveMultiplicationCompletion(base, question, attempts, startedAt);
+      correct++;
       app.querySelector('.unknown')!.textContent = String(answer);
       app.querySelector('.score strong')!.textContent = String(correct);
-      choicesPanel.hidden = true;
       if (!reduced.matches) {
         await placed.animate([
           { filter: 'brightness(1)' },
@@ -209,13 +203,14 @@ function renderQuestion(stage: Factor) {
         ], { duration: 350, easing: 'ease-out' }).finished;
         if (currentScreen !== screen) return;
       }
-      status.textContent = 'できた！';
+      choicesPanel.hidden = true;
+      success.hidden = false;
       next.hidden = false;
       next.focus();
       return;
     }
 
-    status.textContent = result === 'short' ? 'たりない' : 'おおい';
+    status.textContent = result === 'short' ? 'ちょっと たりないね' : 'ちょっと おおいね';
     const shake = reduced.matches ? 0 : 4;
     await placed.animate(
       [{ transform: 'translateX(0)' }, { transform: `translateX(-${shake}px)`, offset: 0.08 },
