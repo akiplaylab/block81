@@ -713,7 +713,4 @@ body:has(#random-editor[open]) .random-card {
     grid-template-areas: "equation choices" "feedback choices";
   }
   .game:has(.board-area[hidden]) .equation { min-width: 0; }
-  .game:has(.board-area[hidden]):has(.next:not([hidden])) {
-    grid-template-areas: "equation equation" "board board" "next next";
-  }
 }

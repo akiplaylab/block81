@@ -426,7 +426,7 @@ function renderQuestion(fixedStage?: Factor) {
     if (currentScreen === screen) unknown.textContent = String(answer);
   }
 
-  async function celebrateBlocks(placed: HTMLElement) {
+  async function mergePlacedBlocks(placed: HTMLElement) {
     if (!reduced.matches) {
       const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
       const delays = Array.from({ length: answer }, (_, index) => index * interval);
@@ -455,27 +455,30 @@ function renderQuestion(fixedStage?: Factor) {
         { columnGap: 'var(--column-gap)' },
         { columnGap: '0px' },
       ], { duration: 126, easing: 'ease-in-out', fill: 'forwards' }).finished;
-      if (currentScreen !== screen) return;
     }
-    const mergedColumn = placed.firstElementChild!.getBoundingClientRect();
-    placed.remove();
+  }
+
+  function showCompletedBoard(placed?: HTMLElement) {
+    const mergedColumn = reduced.matches ? undefined : placed?.firstElementChild?.getBoundingClientRect();
+    placed?.remove();
     board.classList.remove('merging');
     board.classList.add('completed');
     board.setAttribute('aria-label', `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
+    boardArea.hidden = false;
     rainbow.hidden = false;
     playFeedbackNotes(completionNotes, .06, .108);
-    if (!reduced.matches) {
+    if (mergedColumn?.width && mergedColumn.height) {
       const bounds = rainbow.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
       const startWidth = mergedColumn.width * answer;
       const startHeight = mergedColumn.height;
       const startY = mergedColumn.top + startHeight / 2 - bounds.top - bounds.height / 2;
-      await rainbow.animate([
+      return rainbow.animate([
         { transform: `translateY(${startY}px) scale(${startWidth / bounds.width}, ${startHeight / bounds.height})` },
         { transform: 'scale(1.10)', offset: .39 },
         { transform: 'scale(.97)', offset: .68 },
         { transform: 'scale(1)' },
       ], { duration: 245, easing: 'ease-out' }).finished;
-      if (currentScreen !== screen) return;
     }
   }
 
@@ -501,8 +504,10 @@ function renderQuestion(fixedStage?: Factor) {
       saveMultiplicationCompletion(base, question, attempts, startedAt);
       correct++;
       game.querySelector('.score strong')!.textContent = String(correct);
-      if (placement) await celebrateBlocks(placement.placed);
-      else playFeedbackNotes(completionNotes, .06, .108);
+      if (placement) await mergePlacedBlocks(placement.placed);
+      if (currentScreen !== screen) return;
+      const completionAnimation = showCompletedBoard(placement?.placed);
+      if (completionAnimation) await completionAnimation;
       if (currentScreen !== screen) return;
       choicesPanel.hidden = true;
       keypad.hidden = true;
@@ -511,7 +516,7 @@ function renderQuestion(fixedStage?: Factor) {
       locked = false;
       applyAnswerMethod();
       if (!settings.open) next.focus();
-      if (placement && !reduced.matches) burstCompletion(rainbow);
+      if (!reduced.matches) burstCompletion(rainbow);
       return;
     }
 

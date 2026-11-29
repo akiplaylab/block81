@@ -76,6 +76,95 @@ test('the board, retry, progression, offline play and preview isolation work in 
     await page.locator('#settings-close').click();
   }
 
+  await t.test('all answer methods share the completed board at every tested size', async () => {
+    const cases = [
+      { viewport: { width: 320, height: 568 }, answer: 1, reducedMotion: 'reduce' },
+      { viewport: { width: 568, height: 320 }, answer: 6, reducedMotion: 'no-preference' },
+      { viewport: { width: 768, height: 1024 }, answer: 9, reducedMotion: 'reduce' },
+      { viewport: { width: 1366, height: 768 }, answer: 6, reducedMotion: 'no-preference' },
+    ];
+    for (const { viewport, answer, reducedMotion } of cases) {
+      const context = await browser.newContext({ viewport, reducedMotion, hasTouch: viewport.width < 1000 });
+      try {
+        await context.addInitScript(answer => { Math.random = () => (answer - 0.5) / 9; }, answer);
+        const page = await context.newPage();
+        const area = page.locator('.board-area');
+        const rainbow = page.locator('.rainbow-block');
+        const equation = page.locator('.game .equation');
+        const next = page.locator('.next');
+        const history = () => page.evaluate(() => JSON.parse(localStorage.getItem('block81.multiplication.stage5.history') ?? '[]'));
+        const changeMethod = async method => {
+          await page.locator('#settings-open').click();
+          await page.locator(`[name="answer-method"][value="${method}"]`).check();
+          await page.locator('#settings-close').click();
+        };
+        const product = answer * 5;
+        let blockCompletion;
+        await page.goto(origin + productionPath);
+        await page.locator('[data-stage="5"]').click();
+
+        for (const [index, method] of ['blocks', 'choices', 'input'].entries()) {
+          if (index) await next.click();
+          assert.equal(await area.isVisible(), method === 'blocks');
+          assert.equal(await rainbow.isVisible(), false);
+          let submitCorrect;
+          if (method === 'input') {
+            const wrong = answer === 9 ? 1 : 9;
+            const digit = value => page.locator('.keypad').getByRole('button', { name: String(value), exact: true });
+            if (viewport.width < 1000) await digit(wrong).tap();
+            else await digit(wrong).click();
+            submitCorrect = viewport.width === 568 ? () => digit(answer).tap() : () => page.keyboard.press(String(answer));
+          } else {
+            await page.locator(`.choice:not([data-choice="${answer}"])`).first().click();
+            submitCorrect = () => page.locator(`.choice[data-choice="${answer}"]`).click();
+          }
+          await page.locator('.feedback [role="status"]').filter({ hasText: /ちょっと/ }).waitFor();
+          assert.equal(await area.isVisible(), method === 'blocks');
+          assert.equal(await rainbow.isVisible(), false);
+          assert.equal(await equation.locator('.unknown').textContent(), '?');
+          await submitCorrect();
+          await next.waitFor();
+          assert.equal(await page.locator('.completion-burst').count(), reducedMotion === 'reduce' ? 0 : 1);
+          await page.locator('.board.completed .rainbow-block').waitFor();
+          assert.equal(await area.isVisible(), true);
+          assert.equal(await rainbow.textContent(), String(product));
+          assert.equal(await page.locator('.board').getAttribute('aria-label'), `たて 5、よこ ${answer} の にじのブロック。 ${product}`);
+          assert.match(await equation.textContent(), new RegExp(`5 × ${answer} = ${product}`));
+          assert.equal(await page.getByText('できた！').isVisible(), true);
+          assert.equal(await page.locator('.choices').isVisible(), false);
+          assert.equal(await page.locator('.keypad').isVisible(), false);
+          assert.equal(await page.locator('.placed').count(), 0);
+          assert.equal(await page.locator('.score strong').textContent(), String(index + 1));
+          assert.equal((await history()).length, index + 1);
+          assert.equal((await history()).at(-1).attemptCount, 2);
+          const { width, height } = await rainbow.boundingBox();
+          if (index === 0) blockCompletion = { width, height };
+          else assert.deepEqual({ width, height }, blockCompletion);
+          await changeMethod(['choices', 'input', 'blocks'][index]);
+          assert.equal(await rainbow.isVisible(), true);
+          assert.equal(await next.isVisible(), true);
+        }
+
+        if (reducedMotion === 'no-preference') {
+          await changeMethod('choices');
+          await next.click();
+          await page.evaluate(answer => {
+            document.querySelector(`.choice[data-choice="${answer}"]`).click();
+            document.querySelector('.home-button').click();
+          }, answer);
+          await page.locator('[data-stage="5"]').click();
+          await page.locator(`.choice[data-choice="${answer}"]`).click();
+          await next.waitFor();
+          assert.equal(await rainbow.isVisible(), true);
+          assert.equal((await history()).length, 4);
+          assert.equal(await page.locator('.score strong').textContent(), '1');
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
   await t.test('answer methods preserve the round and history, including offline play', async () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
     try {
