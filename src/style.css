@@ -61,6 +61,18 @@ button:focus-visible {
 
 body.playing .sky-rainbow { opacity: .30; }
 
+:root:has(body.playing):not(:has(.settings-dialog[open])) {
+  touch-action: pan-x pan-y;
+  overscroll-behavior-y: none;
+  -webkit-touch-callout: none;
+}
+
+@supports (-webkit-touch-callout: none) {
+  :root:has(body.playing):not(:has(.settings-dialog[open])) {
+    touch-action: manipulation;
+  }
+}
+
 .cloud {
   position: absolute;
   width: min(32vw, 340px);
@@ -406,10 +418,8 @@ body:has(#random-editor[open]) .random-card {
   color: inherit;
   background: #f5fbff;
   box-shadow: 0 12px 42px #21376255;
-  touch-action: pan-y;
 }
 
-body:has(.settings-dialog[open]) { touch-action: pan-y; }
 .settings-dialog::backdrop { background: #21376270; }
 .settings-dialog h2 { margin: 0 0 8px; font-size: 1.2rem; }
 .settings-dialog form { margin-top: 10px; }

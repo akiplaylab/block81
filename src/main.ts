@@ -77,6 +77,15 @@ window.addEventListener('resize', () => {
 window.addEventListener('scroll', () => {
   if (randomEditor.open) positionRandomEditor();
 });
+function preventPlayDefault(event: Event) {
+  if (document.body.classList.contains('playing') && !settings.open) event.preventDefault();
+}
+document.addEventListener('contextmenu', preventPlayDefault);
+document.addEventListener('dragstart', preventPlayDefault);
+if (CSS.supports('-webkit-touch-callout', 'none')) {
+  document.addEventListener('gesturestart', preventPlayDefault, { passive: false });
+  document.addEventListener('gesturechange', preventPlayDefault, { passive: false });
+}
 randomEditor.addEventListener('close', () => {
   settings.finishRandomEdit();
   app.querySelector<HTMLButtonElement>('.random-edit')?.focus({ preventScroll: true });
