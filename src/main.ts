@@ -127,6 +127,7 @@ function renderQuestion(stage: Factor) {
     const source = button.querySelector<HTMLElement>('.choice-blocks')!;
     const placed = source.cloneNode(true) as HTMLElement;
     placed.className = 'placed solid';
+    if (result === 'correct') placed.classList.add('correct-placement');
     board.append(placed);
     source.style.visibility = 'hidden';
 
@@ -170,12 +171,23 @@ function renderQuestion(stage: Factor) {
       app.querySelector('.unknown')!.textContent = String(answer);
       app.querySelector('.score strong')!.textContent = String(correct);
       if (!reduced.matches) {
-        await placed.animate([
-          { filter: 'brightness(1)' },
-          { filter: 'brightness(1.48)' },
-          { filter: 'brightness(1)' },
-        ], 155).finished;
+        const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
+        await Promise.all([...placed.children].map((column, index) => {
+          const color = document.createElement('span');
+          color.className = 'column-color';
+          color.style.backgroundSize = `${answer * 100}% 100%`;
+          color.style.backgroundPositionX = answer === 1 ? '0%' : `${index * 100 / (answer - 1)}%`;
+          column.prepend(color);
+          return color.animate([{ opacity: 0 }, { opacity: 1 }], {
+            delay: index * interval,
+            duration: 100,
+            easing: 'ease-out',
+            fill: 'backwards',
+          }).finished;
+        }));
         if (currentScreen !== screen) return;
+      }
+      if (answer > 1 && !reduced.matches) {
         board.classList.add('merging');
         await placed.animate([
           { columnGap: 'var(--column-gap)' },
