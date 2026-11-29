@@ -1,7 +1,9 @@
 import { storagePrefix } from './storage';
 import { factors, type Factor } from './game';
 
-export function initializeSettings(base: string, onSoundChange: (enabled: boolean) => void) {
+const defaultRandomStages = [2, 5] as const;
+
+export function initializeSettings(base: string, onSoundChange: (enabled: boolean) => void, onRandomStagesChange: () => void) {
   const key = `${storagePrefix(base)}.settings`;
   const open = document.querySelector<HTMLButtonElement>('#settings-open')!;
   const dialog = document.querySelector<HTMLDialogElement>('#settings')!;
@@ -10,9 +12,7 @@ export function initializeSettings(base: string, onSoundChange: (enabled: boolea
   const reset = dialog.querySelector<HTMLButtonElement>('#reset-open')!;
   const confirmation = document.querySelector<HTMLDialogElement>('#reset-settings')!;
   let soundEnabled = true;
-  let randomStages: readonly Factor[] = factors;
-  const stageButtons = [...dialog.querySelectorAll<HTMLButtonElement>('[data-random-stage]')];
-  const emptyNote = dialog.querySelector<HTMLElement>('#random-empty')!;
+  let randomStages: readonly Factor[] = defaultRandomStages;
 
   try {
     const stored: { sound?: unknown; randomStages?: unknown } | null = JSON.parse(localStorage.getItem(key) ?? 'null');
@@ -20,17 +20,13 @@ export function initializeSettings(base: string, onSoundChange: (enabled: boolea
     const stages = stored?.randomStages;
     if (Array.isArray(stages)) {
       const valid = factors.filter(stage => stages.includes(stage));
-      if (valid.length) randomStages = valid;
+      if (valid.length && valid.length === stages.length) randomStages = valid;
     }
   } catch {}
 
   function reflect() {
     sound.setAttribute('aria-pressed', String(soundEnabled));
     soundState.textContent = soundEnabled ? 'オン' : 'オフ';
-    for (const button of stageButtons) {
-      button.setAttribute('aria-pressed', String(randomStages.includes(Number(button.dataset.randomStage) as Factor)));
-    }
-    emptyNote.hidden = randomStages.length > 0;
   }
 
   function save() {
@@ -42,22 +38,11 @@ export function initializeSettings(base: string, onSoundChange: (enabled: boolea
   }
 
   reflect();
-  for (const button of stageButtons) {
-    const stage = Number(button.dataset.randomStage) as Factor;
-    button.onclick = () => {
-      randomStages = factors.filter(candidate => candidate === stage
-        ? !randomStages.includes(candidate)
-        : randomStages.includes(candidate));
-      reflect();
-      save();
-    };
-  }
-  dialog.addEventListener('close', () => {
-    if (randomStages.length) return;
-    randomStages = factors;
-    reflect();
+  function setRandomStages(stages: readonly Factor[]) {
+    randomStages = stages;
     save();
-  });
+    onRandomStagesChange();
+  }
   open.onclick = () => {
     reset.hidden = document.body.classList.contains('playing');
     open.focus({ preventScroll: true });
@@ -75,14 +60,20 @@ export function initializeSettings(base: string, onSoundChange: (enabled: boolea
   };
   confirmation.querySelector<HTMLButtonElement>('#reset-confirm')!.onclick = () => {
     soundEnabled = true;
-    randomStages = factors;
     reflect();
-    save();
+    setRandomStages(defaultRandomStages);
   };
 
   return {
     get open() { return dialog.open; },
     get soundEnabled() { return soundEnabled; },
-    get randomStages() { return randomStages.length ? randomStages : factors; },
+    get randomStages() { return randomStages; },
+    get playableStages() { return randomStages.length ? randomStages : defaultRandomStages; },
+    toggleRandomStage(stage: Factor) {
+      setRandomStages(factors.filter(candidate => randomStages.includes(candidate) !== (candidate === stage)));
+    },
+    finishRandomEdit() {
+      if (!randomStages.length) setRandomStages(defaultRandomStages);
+    },
   };
 }

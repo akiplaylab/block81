@@ -15,9 +15,71 @@ let audio: AudioContext | undefined;
 let answerSound: GainNode | undefined;
 let columnTimbre: PeriodicWave | undefined;
 const answerTones = new Set<OscillatorNode>();
+const randomEditor = document.querySelector<HTMLDialogElement>('#random-editor')!;
+const randomCount = randomEditor.querySelector<HTMLElement>('#random-count')!;
+const randomEmpty = randomEditor.querySelector<HTMLElement>('#random-empty')!;
 const settings = initializeSettings(base, enabled => {
   if (enabled) prepareSound();
   else stopAnswerSound();
+}, reflectRandomStages);
+
+const randomStageButtons = factors.map(stage => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'utility';
+  button.dataset.randomStage = String(stage);
+  button.setAttribute('aria-label', `${stage} のだん`);
+  button.textContent = String(stage);
+  button.onclick = () => settings.toggleRandomStage(stage);
+  return button;
+});
+randomEditor.querySelector('.random-stages')!.append(...randomStageButtons);
+
+function reflectRandomStages() {
+  const stages = settings.randomStages;
+  app.querySelector('#random-chips')?.replaceChildren(...stages.map(stage => {
+    const chip = document.createElement('span');
+    chip.dataset.randomChip = String(stage);
+    chip.textContent = String(stage);
+    return chip;
+  }));
+  randomStageButtons.forEach((button, index) => {
+    button.setAttribute('aria-pressed', String(stages.includes(factors[index])));
+  });
+  randomCount.textContent = `${stages.length} つ せんたくちゅう`;
+  randomEmpty.hidden = stages.length > 0;
+  if (randomEditor.open) positionRandomEditor();
+}
+
+function positionRandomEditor() {
+  const card = app.querySelector<HTMLElement>('.random-card')!;
+  const bounds = card.getBoundingClientRect();
+  const { clientWidth: width, clientHeight: height } = document.documentElement;
+  const edge = 12;
+  const gap = 16;
+  const above = bounds.top - gap;
+  const below = height - bounds.bottom - gap;
+  const placeAbove = above >= below;
+  const center = bounds.left + bounds.width / 2;
+  const left = Math.max(edge, Math.min(center - randomEditor.offsetWidth / 2, width - randomEditor.offsetWidth - edge));
+  randomEditor.dataset.side = placeAbove ? 'above' : 'below';
+  randomEditor.style.left = `${left}px`;
+  randomEditor.style.setProperty('--editor-arrow', `${center - left}px`);
+  randomEditor.style.setProperty('--editor-anchor', `${placeAbove ? height - above : bounds.bottom + gap}px`);
+  randomEditor.style.setProperty('--editor-height', `${Math.max(0, Math.max(above, below) - edge - 4)}px`);
+}
+
+window.addEventListener('resize', () => {
+  if (!randomEditor.open) return;
+  app.querySelector('.random-card')?.scrollIntoView({ block: 'nearest' });
+  positionRandomEditor();
+});
+window.addEventListener('scroll', () => {
+  if (randomEditor.open) positionRandomEditor();
+});
+randomEditor.addEventListener('close', () => {
+  settings.finishRandomEdit();
+  app.querySelector<HTMLButtonElement>('.random-edit')?.focus({ preventScroll: true });
 });
 
 function prepareSound() {
@@ -180,8 +242,21 @@ function renderHome(moveFocus = false) {
           ${factors.map(stage => `<button type="button" data-stage="${stage}" aria-label="${stage} のだん"><strong>${stage}</strong><span class="stage-blocks solid" aria-hidden="true">${blocks(1, stage)}</span></button>`).join('')}
         </div>
       </div>
-      <button type="button" class="random-play utility">ランダム</button>
+      <div class="random-card">
+        <button type="button" class="random-play utility" aria-label="ランダム" aria-describedby="random-chips">ランダム<span id="random-chips" class="random-chips"></span></button>
+        <button type="button" class="random-edit utility" aria-label="ランダムの だんを かえる" aria-haspopup="dialog" aria-controls="random-editor">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m4 16-1 5 5-1L21 7l-4-4zM14 6l4 4"/></svg>
+        </button>
+      </div>
     </section>`;
+  reflectRandomStages();
+  const edit = app.querySelector<HTMLButtonElement>('.random-edit')!;
+  edit.onclick = () => {
+    edit.closest('.random-card')!.scrollIntoView({ block: 'nearest' });
+    edit.focus({ preventScroll: true });
+    randomEditor.showModal();
+    positionRandomEditor();
+  };
   app.querySelector<HTMLButtonElement>('.random-play')!.onclick = () => {
     correct = 0;
     renderQuestion();
@@ -199,7 +274,7 @@ function renderQuestion(fixedStage?: Factor) {
   stopAnswerSound();
   const currentScreen = ++screen;
   document.body.classList.add('playing');
-  const question = fixedStage === undefined ? makeRandomQuestion(settings.randomStages) : makeQuestion(fixedStage);
+  const question = fixedStage === undefined ? makeRandomQuestion(settings.playableStages) : makeQuestion(fixedStage);
   const { stage, answer, product, choices } = question;
   const attempts: Attempt[] = [];
   const startedAt = performance.now();
