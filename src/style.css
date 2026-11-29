@@ -387,6 +387,17 @@ main { position: relative; }
   opacity: var(--block-gloss, 1);
   pointer-events: none;
 }
+.block10-gloss .solid .column {
+  background: linear-gradient(150deg, var(--light), var(--mid) 48%, var(--dark));
+}
+.block10-gloss .solid .column::before {
+  inset: calc(var(--cell) * .12) auto auto calc(var(--cell) * .13);
+  width: calc(var(--cell) * .26);
+  height: calc(var(--cell) * .13);
+  border-radius: 100%;
+  background: #ffffffb3;
+  transform: rotate(-23deg);
+}
 .brand-blocks {
   --cell: clamp(12px, 3.5dvh, 31px);
   --column-gap: 4px;

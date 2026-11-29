@@ -39,12 +39,13 @@ if (import.meta.env.MODE === 'pages-test') {
           <option value="1">現在</option>
           <option value=".6">控えめ</option>
           <option value=".3">かなり控えめ</option>
+          <option value="block10" selected>B案・Block10</option>
         </select>
       </label>
       <label>効果音
         <select name="sound">
           <option value="major">通常（ハ長調）</option>
-          <option value="pentatonic">ペンタトニック</option>
+          <option value="pentatonic" selected>ペンタトニック</option>
           <option value="repeated">同じ音</option>
         </select>
       </label>
@@ -53,8 +54,15 @@ if (import.meta.env.MODE === 'pages-test') {
   const gloss = comparison.querySelector<HTMLSelectElement>('[name="gloss"]')!;
   const sound = comparison.querySelector<HTMLSelectElement>('[name="sound"]')!;
   speed.onchange = () => { correctDurationScale = Number(speed.value); };
-  gloss.onchange = () => { app.style.setProperty('--block-gloss', gloss.value); };
+  function applyGloss() {
+    const block10 = gloss.value === 'block10';
+    app.classList.toggle('block10-gloss', block10);
+    app.style.setProperty('--block-gloss', block10 ? '1' : gloss.value);
+  }
+  gloss.onchange = applyGloss;
   sound.onchange = () => { columnNotes = scales[sound.value]; };
+  applyGloss();
+  columnNotes = scales[sound.value];
   if (isolatedColumnSound) {
     comparison.classList.add('preview-audio-check');
     comparison.open = true;

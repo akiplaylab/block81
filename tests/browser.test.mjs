@@ -428,11 +428,29 @@ test('the board, retry, progression, offline play and preview isolation work in 
         Number(getComputedStyle(column, '::before').opacity));
       const takeTimings = () => page.evaluate(() => window.animationTimings.splice(0));
       const takeNotes = () => page.evaluate(() => window.notes.splice(0));
+      const checkBlock10Gloss = async selector => {
+        assert.ok(await page.locator(selector).first().evaluate(column => {
+          const cell = parseFloat(getComputedStyle(column.querySelector('.tile')).width);
+          const gloss = getComputedStyle(column, '::before');
+          const [, red, green, blue, alpha] = gloss.backgroundColor.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/) ?? [];
+          return [[gloss.left, .13], [gloss.top, .12], [gloss.width, .26], [gloss.height, .13]]
+            .every(([actual, ratio]) => Math.abs(parseFloat(actual) - cell * ratio) < .05) &&
+            [red, green, blue].every(channel => channel === '255') &&
+            Math.abs(Number(alpha) - 179 / 255) < .003 && gloss.opacity === '1' &&
+            gloss.borderRadius === '100%' && gloss.transform !== 'none' &&
+            getComputedStyle(column).backgroundImage.startsWith('linear-gradient(150deg');
+        }), selector);
+      };
       await toggle.click();
       assert.equal(await speed.inputValue(), '1');
-      assert.equal(await gloss.inputValue(), '1');
-      assert.equal(await sound.inputValue(), 'major');
-      assert.equal(await opacity('.brand-blocks .column'), 1);
+      assert.equal(await gloss.inputValue(), 'block10');
+      assert.equal(await sound.inputValue(), 'pentatonic');
+      await checkBlock10Gloss('.brand-blocks .column');
+      for (const stage of [1, 2, 5, 9]) {
+        await page.locator(`[data-stage="${stage}"]`).click();
+        await checkBlock10Gloss('.choice-blocks .column');
+        await page.locator('.home-button').click();
+      }
       await gloss.selectOption('.6');
       assert.equal(await opacity('.brand-blocks .column'), .6);
 
@@ -465,6 +483,12 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.equal(await opacity('.correct-placement .column'), .3);
         await speed.selectOption(preset === '1' ? '.7' : '1');
         await sound.selectOption(soundPreset === 'major' ? 'repeated' : 'major');
+        if (answer === 5) {
+          await gloss.selectOption('block10');
+          await page.locator('.column-color').first().waitFor();
+          await checkBlock10Gloss('.correct-placement .column');
+          await gloss.selectOption('.3');
+        }
         await page.locator('.result').waitFor();
         const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
         assert.deepEqual(await takeTimings(), [
@@ -488,14 +512,14 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.context().setOffline(true);
       await page.reload();
       assert.equal(await speed.inputValue(), '1');
-      assert.equal(await gloss.inputValue(), '1');
-      assert.equal(await sound.inputValue(), 'major');
+      assert.equal(await gloss.inputValue(), 'block10');
+      assert.equal(await sound.inputValue(), 'pentatonic');
       await page.evaluate(() => { Math.random = () => 8.5 / 9; });
       await page.locator('[data-stage="3"]').click();
       await page.locator('[data-choice="9"]').click();
       await page.waitForFunction(() => window.notes.length === 9);
       assert.deepEqual((await takeNotes()).map(note => Math.round(69 + 12 * Math.log2(note.frequency / 440))),
-        [60, 62, 64, 65, 67, 69, 71, 72, 74]);
+        [60, 62, 64, 67, 69, 72, 74, 76, 79]);
       await page.locator('.home-button').click();
       assert.equal(await page.evaluate(() => window.disconnectedAudio), 1);
       await page.emulateMedia({ reducedMotion: 'reduce' });
