@@ -214,8 +214,12 @@ async function flyAnswerNumber(source: HTMLElement, destination: HTMLElement) {
   }
 }
 
-function burstCompletion(block: HTMLElement) {
-  const bounds = block.getBoundingClientRect();
+function burstCompletion(target: HTMLElement, spread?: 'around') {
+  const bounds = target.getBoundingClientRect();
+  const centerX = bounds.left + bounds.width / 2;
+  const centerY = bounds.top + bounds.height / 2;
+  const viewport = document.documentElement;
+  const inset = Math.max(18, Math.min(34, window.innerWidth * .04));
   const burst = document.createElement('span');
   burst.className = 'completion-burst';
   burst.setAttribute('aria-hidden', 'true');
@@ -225,18 +229,33 @@ function burstCompletion(block: HTMLElement) {
   for (let index = 0; index < count; index++) {
     const star = document.createElement('span');
     const angle = index * 2 * Math.PI / count;
-    const distance = index % 3;
+    const variation = index % 3;
     star.textContent = index % 2 ? '✦' : '★';
-    star.style.left = `${bounds.left + bounds.width / 2}px`;
-    star.style.top = `${bounds.top + bounds.height / 2}px`;
-    star.style.setProperty('--x', `${Math.cos(angle) * bounds.width * (.4 + distance * .06)}px`);
-    star.style.setProperty('--y', `${Math.sin(angle) * (48 + distance * 17)}px`);
+    let x = Math.cos(angle) * bounds.width * (.4 + variation * .06);
+    let y = Math.sin(angle) * (48 + variation * 17);
+    let startX = centerX;
+    let startY = centerY;
+    if (spread === 'around') {
+      const distance = 22 + variation * 9;
+      x = Math.cos(angle) * (bounds.width / 2 + distance);
+      y = Math.sin(angle) * (bounds.height / 2 + distance);
+      x = Math.max(inset, Math.min(viewport.clientWidth - inset, centerX + x)) - centerX;
+      y = Math.max(inset, Math.min(viewport.clientHeight - inset, centerY + y)) - centerY;
+      startX += x * .72;
+      startY += y * .72;
+      x *= .28;
+      y *= .28;
+    }
+    star.style.left = `${startX}px`;
+    star.style.top = `${startY}px`;
+    star.style.setProperty('--x', `${x}px`);
+    star.style.setProperty('--y', `${y}px`);
     star.style.setProperty('--hue', String(hues[index % hues.length]));
     burst.append(star);
   }
 
   burst.addEventListener('animationend', () => burst.remove(), { once: true });
-  block.closest('.game')!.append(burst);
+  target.closest('.game')!.append(burst);
 }
 
 function renderHome(moveFocus = false) {
@@ -329,6 +348,7 @@ function renderQuestion(fixedStage?: Factor) {
     </section>`;
 
   const game = app.querySelector<HTMLElement>('.game')!;
+  const equation = app.querySelector<HTMLElement>('.equation')!;
   const board = app.querySelector<HTMLElement>('.board')!;
   const unknown = app.querySelector<HTMLElement>('.unknown')!;
   const boardArea = app.querySelector<HTMLElement>('.board-area')!;
@@ -351,14 +371,13 @@ function renderQuestion(fixedStage?: Factor) {
     clearTrial?.();
     renderQuestion(fixedStage);
   };
-  app.querySelector('h1')?.focus();
+  equation.focus();
 
   function applyAnswerMethod() {
-    if (locked || trialShake || game.dataset.method === settings.answerMethod) return;
+    if (locked || !next.hidden || trialShake || game.dataset.method === settings.answerMethod) return;
     clearTrial?.();
     const method = settings.answerMethod;
     game.dataset.method = method;
-    if (!next.hidden) return;
     boardArea.hidden = method !== 'blocks';
     choicesPanel.hidden = method === 'input';
     keypad.hidden = method !== 'input';
@@ -422,8 +441,9 @@ function renderQuestion(fixedStage?: Factor) {
   }
 
   function setCompletedLayout(completed: boolean) {
-    board.classList.toggle('completed', completed);
-    rainbow.hidden = !completed;
+    const showRainbow = completed && game.dataset.method === 'blocks';
+    board.classList.toggle('completed', showRainbow);
+    rainbow.hidden = !showRainbow;
     choicesPanel.hidden = completed || game.dataset.method === 'input';
     keypad.hidden = completed || game.dataset.method !== 'input';
     success.hidden = !completed;
@@ -481,16 +501,21 @@ function renderQuestion(fixedStage?: Factor) {
     if (currentScreen === screen && answer > 1 && !reduced.matches) await animateMerge(placed, 126).finished;
   }
 
-  function showCompletedBoard(placed?: HTMLElement) {
-    placed?.remove();
-    board.classList.remove('merging');
-    board.setAttribute('aria-label', `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
-    boardArea.hidden = false;
+  function showCompletion(placed?: HTMLElement) {
+    if (placed) {
+      placed.remove();
+      board.classList.remove('merging');
+      board.setAttribute('aria-label', `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
+    }
     setCompletedLayout(true);
     playFeedbackNotes(completionNotes, .06, .108);
-    if (!reduced.matches) {
+    if (reduced.matches) return;
+    if (placed) {
       burstCompletion(rainbow);
       rainbow.classList.add('popping');
+    } else {
+      burstCompletion(equation, 'around');
+      equation.classList.add('celebrate');
     }
   }
 
@@ -519,10 +544,9 @@ function renderQuestion(fixedStage?: Factor) {
       game.querySelector('.score strong')!.textContent = String(correct);
       if (placement) await mergePlacedBlocks(placement.placed);
       if (currentScreen !== screen) return;
-      showCompletedBoard(placement?.placed);
+      showCompletion(placement?.placed);
       locked = false;
-      applyAnswerMethod();
-      if (!settings.open) next.focus();
+      if (!settings.open) next.focus({ preventScroll: true });
       return;
     }
 
