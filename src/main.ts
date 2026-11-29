@@ -7,6 +7,35 @@ const base = import.meta.env.BASE_URL;
 let correct = 0;
 let screen = 0;
 let audio: AudioContext | undefined;
+let correctDurationScale = 1;
+
+if (import.meta.env.MODE === 'pages-test') {
+  const comparison = document.createElement('details');
+  comparison.className = 'preview-comparison';
+  comparison.innerHTML = `
+    <summary class="utility">演出比較</summary>
+    <div class="preview-presets">
+      <label>速度
+        <select name="speed">
+          <option value="1">現在</option>
+          <option value=".85">少し速い</option>
+          <option value=".7">速い</option>
+        </select>
+      </label>
+      <label>光沢
+        <select name="gloss">
+          <option value="1">現在</option>
+          <option value=".6">控えめ</option>
+          <option value=".3">かなり控えめ</option>
+        </select>
+      </label>
+    </div>`;
+  const speed = comparison.querySelector<HTMLSelectElement>('[name="speed"]')!;
+  const gloss = comparison.querySelector<HTMLSelectElement>('[name="gloss"]')!;
+  speed.onchange = () => { correctDurationScale = Number(speed.value); };
+  gloss.onchange = () => { app.style.setProperty('--block-gloss', gloss.value); };
+  app.before(comparison);
+}
 
 function prepareSound() {
   try {
@@ -122,6 +151,7 @@ function renderQuestion(stage: Factor) {
 
     const choice = Number(button.dataset.choice) as Factor;
     const result = compareAnswer(choice, answer);
+    const durationScale = result === 'correct' ? correctDurationScale : 1;
     attempts.push({ selected: choice, correct: result === 'correct' });
     const overflowColumns = Math.max(0, choice - answer);
     const source = button.querySelector<HTMLElement>('.choice-blocks')!;
@@ -145,7 +175,7 @@ function renderQuestion(stage: Factor) {
         boardArea.style.setProperty('--overflow-columns', String(overflowColumns));
       }
       const timing = {
-        duration: reduced.matches ? 0 : 330,
+        duration: reduced.matches ? 0 : 330 * durationScale,
         easing: 'ease-in-out',
       };
       const blockMove = placed.animate([
@@ -179,8 +209,8 @@ function renderQuestion(stage: Factor) {
           color.style.backgroundPositionX = answer === 1 ? '0%' : `${index * 100 / (answer - 1)}%`;
           column.prepend(color);
           return color.animate([{ opacity: 0 }, { opacity: 1 }], {
-            delay: index * interval,
-            duration: 100,
+            delay: index * interval * durationScale,
+            duration: 100 * durationScale,
             easing: 'ease-out',
             fill: 'backwards',
           }).finished;
@@ -192,7 +222,7 @@ function renderQuestion(stage: Factor) {
         await placed.animate([
           { columnGap: 'var(--column-gap)' },
           { columnGap: '0px' },
-        ], { duration: 180, easing: 'ease-in-out', fill: 'forwards' }).finished;
+        ], { duration: 180 * durationScale, easing: 'ease-in-out', fill: 'forwards' }).finished;
         if (currentScreen !== screen) return;
       }
       const mergedColumn = placed.firstElementChild!.getBoundingClientRect();
@@ -212,7 +242,7 @@ function renderQuestion(stage: Factor) {
           { transform: 'scale(1.10)', offset: .39 },
           { transform: 'scale(.97)', offset: .68 },
           { transform: 'scale(1)' },
-        ], { duration: 350, easing: 'ease-out' }).finished;
+        ], { duration: 350 * durationScale, easing: 'ease-out' }).finished;
         if (currentScreen !== screen) return;
       }
       choicesPanel.hidden = true;

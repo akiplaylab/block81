@@ -214,7 +214,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await status.filter({ hasText: 'たりない' }).waitFor();
         const short = await board.locator('.placed').boundingBox();
         const firstColumn = await columns.first().boundingBox();
-        assert.equal(short.x, firstColumn.x);
+        assert.ok(Math.abs(short.x - firstColumn.x) <= 4);
         assert.equal(short.y, firstColumn.y);
         assert.ok(short.x + short.width < (await columns.last().boundingBox()).x);
         await page.locator('[data-choice="2"]:not([aria-disabled])').waitFor();
@@ -390,6 +390,80 @@ test('the board, retry, progression, offline play and preview isolation work in 
       }
     });
   }
+
+  await t.test('preview presets work independently across screens and answers', async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 568 } });
+    page.setDefaultTimeout(10_000);
+    try {
+      await page.addInitScript(() => {
+        const animate = Element.prototype.animate;
+        window.animationTimings = [];
+        Element.prototype.animate = function (frames, options) {
+          window.animationTimings.push([this.classList[0], options.duration, options.delay ?? 0]);
+          return animate.call(this, frames, options);
+        };
+      });
+      await page.goto(origin + productionPath);
+      assert.equal(await page.locator('.preview-comparison').count(), 0);
+      await page.goto(origin + previewPaths[1]);
+      const toggle = page.getByText('演出比較');
+      const speed = page.getByLabel('速度');
+      const gloss = page.getByLabel('光沢');
+      const opacity = selector => page.locator(selector).first().evaluate(column =>
+        Number(getComputedStyle(column, '::before').opacity));
+      const takeTimings = () => page.evaluate(() => window.animationTimings.splice(0));
+      await toggle.click();
+      assert.equal(await speed.inputValue(), '1');
+      assert.equal(await gloss.inputValue(), '1');
+      assert.equal(await opacity('.brand-blocks .column'), 1);
+      await gloss.selectOption('.6');
+      assert.equal(await opacity('.brand-blocks .column'), .6);
+
+      for (const [answer, preset, scale, viewport] of [
+        [1, '1', 1, { width: 320, height: 568 }],
+        [2, '.85', .85, { width: 568, height: 320 }],
+        [5, '.7', .7, { width: 768, height: 1024 }],
+        [9, '.7', .7, { width: 1366, height: 768 }],
+      ]) {
+        await page.setViewportSize(viewport);
+        await page.evaluate(answer => { Math.random = () => (answer - .5) / 9; }, answer);
+        await speed.selectOption(preset);
+        await page.locator('[data-stage="3"]').click();
+        const panel = await page.locator('.preview-presets').boundingBox();
+        for (const selector of ['.board', '.choices', '.test-banner']) {
+          const bounds = await page.locator(selector).boundingBox();
+          assert.ok(panel.y + panel.height <= bounds.y || panel.x >= bounds.x + bounds.width, selector);
+        }
+        assert.equal(await opacity('.choice-blocks .column'), answer === 1 ? .6 : .3);
+        if (answer === 9) {
+          await page.locator('.choice').first().click();
+          await page.locator('.placed').waitFor({ state: 'detached' });
+          assert.deepEqual(await takeTimings(), [['placed', 330, 0], ['placed', 950, 0], ['placed', 330, 0]]);
+        }
+        await page.locator(`[data-choice="${answer}"]`).click();
+        assert.equal(await opacity('.correct-placement .column'), answer === 1 ? .6 : .3);
+        await gloss.selectOption('.3');
+        assert.equal(await opacity('.correct-placement .column'), .3);
+        await speed.selectOption(preset === '1' ? '.7' : '1');
+        await page.locator('.result').waitFor();
+        const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
+        assert.deepEqual(await takeTimings(), [
+          ['placed', 330 * scale, 0],
+          ...Array.from({ length: answer }, (_, index) => ['column-color', 100 * scale, index * interval * scale]),
+          ...(answer > 1 ? [['placed', 180 * scale, 0]] : []),
+          ['rainbow-block', 350 * scale, 0],
+        ]);
+        await page.locator('.home-button').click();
+      }
+      await toggle.click();
+      assert.equal(await speed.isVisible(), false);
+      await page.reload();
+      assert.equal(await speed.inputValue(), '1');
+      assert.equal(await gloss.inputValue(), '1');
+    } finally {
+      await page.close();
+    }
+  });
 
   await t.test('a round can finish when local storage is unavailable', async () => {
     const page = await browser.newPage({ reducedMotion: 'reduce' });

@@ -124,6 +124,33 @@ header {
   font-size: clamp(14px, 2.2vw, 19px);
 }
 
+.preview-comparison {
+  position: absolute;
+  inset: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) auto auto;
+  z-index: 3;
+  font-size: .875rem;
+}
+.preview-comparison summary { display: flex; cursor: pointer; }
+.preview-comparison summary::-webkit-details-marker { display: none; }
+.preview-presets {
+  position: absolute;
+  top: calc(var(--control) + 8px);
+  right: 0;
+  display: flex;
+  gap: .6rem;
+  padding: .25rem .5rem;
+  border-radius: .75rem;
+  background: #f5fbff;
+  white-space: nowrap;
+}
+.preview-presets select {
+  min-height: 36px;
+  font: inherit;
+}
+.preview-comparison[open] + main :is(.home, .game) {
+  padding-top: calc(max(10px, env(safe-area-inset-top)) + var(--control) + 56px);
+}
+
 .primary {
   padding: .1em 1.25em;
   color: white;
@@ -346,6 +373,7 @@ main { position: relative; }
   width: 26%;
   border-radius: 100px;
   background: linear-gradient(#ffffffa0, #ffffff0d);
+  opacity: var(--block-gloss, 1);
   pointer-events: none;
 }
 .brand-blocks {
