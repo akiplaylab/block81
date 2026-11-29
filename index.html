@@ -2,14 +2,21 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#eef8ff">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#83d7ff">
     <meta name="description" content="ブロックをならべて、九九のまとまりをみつけよう。">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
     <link rel="manifest" href="./manifest.webmanifest">
     <title>ブロック 81</title>
   </head>
   <body>
+    <div class="scenery" aria-hidden="true">
+      <div class="sky-rainbow"></div>
+      <div class="cloud cloud-left"></div><div class="cloud cloud-right"></div>
+      <div class="cloud cloud-bottom-left"></div><div class="cloud cloud-bottom-right"></div>
+      <span class="sky-star star-one">✦</span><span class="sky-star star-two">✦</span>
+      <span class="sky-star star-three">✦</span><span class="sky-star star-four">✦</span>
+    </div>
     <main id="app"></main>
     <script type="module" src="/src/main.ts"></script>
   </body>
