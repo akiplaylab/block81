@@ -876,7 +876,10 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.ok(columnNotes[0].at - columnNotes[0].now >= .02);
         columnNotes.forEach((note, index) =>
           assert.ok(Math.abs((note.at - columnNotes[0].at) * 1000 - index * interval) < .1));
-        assert.deepEqual(notes.filter(note => note.type === 'sine').map(note => Math.round(note.frequency)), [587, 740, 880]);
+        const completionNotes = notes.filter(note => note.type === 'sine');
+        assert.deepEqual(completionNotes.map(note => note.frequency), [523.25, 659.25, 783.99, 1046.5].map(Math.fround));
+        completionNotes.forEach((note, index) =>
+          assert.ok(Math.abs((note.at - completionNotes[0].at) * 1000 - index * 60) < .1));
         await page.locator('.home-button').click();
       }
       await page.waitForFunction(() => navigator.serviceWorker.controller);
@@ -895,7 +898,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.locator('[data-stage="3"]').click();
       await page.locator('[data-choice="9"]').click();
       await page.locator('.result').waitFor();
-      assert.deepEqual((await takeNotes()).map(note => note.type), ['sine', 'sine', 'sine']);
+      assert.deepEqual((await takeNotes()).map(note => note.type), ['sine', 'sine', 'sine', 'sine']);
     } finally {
       await page.close();
     }
@@ -990,7 +993,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.ok(result.resumes.every(resume => resume.after === 'running' && resume.at <= result.notes[0].at));
         assert.ok(result.notes.every(note => note.state === 'running' && note.at > note.now && note.type === 'custom'));
         assert.ok(result.attacks.every(rms => rms > .015), JSON.stringify(result));
-        assert.deepEqual(result.completion.map(note => note.type), ['sine', 'sine', 'sine']);
+        assert.deepEqual(result.completion.map(note => note.type), ['sine', 'sine', 'sine', 'sine']);
         await page.locator('.home-button').click();
       }
     } finally {
