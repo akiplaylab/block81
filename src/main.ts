@@ -97,11 +97,14 @@ function renderHome(moveFocus = false) {
       <h1 class="logo" tabindex="-1" aria-label="ブロック 81">
         <span aria-hidden="true">ブ</span><span aria-hidden="true">ロ</span><span aria-hidden="true">ッ</span><span aria-hidden="true">ク</span><strong aria-hidden="true">81</strong>
       </h1>
-      <div class="brand-blocks solid" aria-hidden="true">${blocks(2, 3)}</div>
+      <div class="brand-example">
+        <div class="brand-blocks solid" role="img" aria-label="たてに 3 こずつ、よこに 4 れつの ブロック。12 こ">${blocks(3, 4)}</div>
+        <p class="equation"><span class="first">3</span> <span>×</span> <span class="unknown">?</span> <span>=</span> <span>12</span></p>
+      </div>
       <div class="stage-picker">
         <h2 id="stage-label">どの だんで あそぶ？</h2>
         <div class="stages" role="group" aria-labelledby="stage-label">
-          ${factors.map(stage => `<button type="button" data-stage="${stage}" aria-label="${stage} のだん"><strong>${stage}</strong><span>のだん</span></button>`).join('')}
+          ${factors.map(stage => `<button type="button" data-stage="${stage}" aria-label="${stage} × ?（${stage} のだん）"><strong>${stage}</strong> <span>× ?</span></button>`).join('')}
         </div>
       </div>
     </section>`;
