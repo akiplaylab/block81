@@ -1,4 +1,4 @@
-import { compareAnswer, factors, makeQuestion, type Factor } from './game';
+import { compareAnswer, factors, makeQuestion, makeRandomQuestion, type Factor } from './game';
 import { initializeOffline } from './offline';
 import { initializeSettings } from './settings';
 import { saveMultiplicationCompletion, type Attempt } from './storage';
@@ -171,16 +171,24 @@ function renderHome(moveFocus = false) {
         <span aria-hidden="true">ブ</span><span aria-hidden="true">ロ</span><span aria-hidden="true">ッ</span><span aria-hidden="true">ク</span><strong aria-hidden="true">81</strong>
       </h1>
       <div class="brand-example">
-        <div class="brand-blocks solid" role="img" aria-label="たてに 3 こずつ、よこに 4 れつの ブロック。12 こ">${blocks(3, 4)}</div>
         <p class="equation"><span class="first">3</span> <span>×</span> <span class="unknown">?</span> <span>=</span> <span>12</span></p>
+        <div class="brand-blocks solid" role="img" aria-label="たてに 3 こずつ、よこに 4 れつの ブロック。12 こ">${blocks(3, 4)}</div>
+      </div>
+      <div class="random-play">
+        <button type="button" class="primary" aria-describedby="random-label">あそぶ</button>
+        <p id="random-label">ランダム</p>
       </div>
       <div class="stage-picker">
-        <h2 id="stage-label">どの だんで あそぶ？</h2>
+        <h2 id="stage-label">すきな だんで あそぶ</h2>
         <div class="stages" role="group" aria-labelledby="stage-label">
-          ${factors.map(stage => `<button type="button" data-stage="${stage}" aria-label="${stage} × ?（${stage} のだん）"><strong>${stage}</strong> <span>× ?</span></button>`).join('')}
+          ${factors.map(stage => `<button type="button" data-stage="${stage}" aria-label="${stage} のだん"><strong>${stage}</strong><span class="stage-blocks solid" aria-hidden="true">${blocks(stage, 3)}</span></button>`).join('')}
         </div>
       </div>
     </section>`;
+  app.querySelector<HTMLButtonElement>('.random-play button')!.onclick = () => {
+    correct = 0;
+    renderQuestion();
+  };
   for (const button of app.querySelectorAll<HTMLButtonElement>('[data-stage]')) {
     button.onclick = () => {
       correct = 0;
@@ -190,12 +198,12 @@ function renderHome(moveFocus = false) {
   if (moveFocus) app.querySelector('h1')?.focus();
 }
 
-function renderQuestion(stage: Factor) {
+function renderQuestion(fixedStage?: Factor) {
   stopAnswerSound();
   const currentScreen = ++screen;
   document.body.classList.add('playing');
-  const question = makeQuestion(stage);
-  const { answer, product, choices } = question;
+  const question = fixedStage === undefined ? makeRandomQuestion(settings.randomStages) : makeQuestion(fixedStage);
+  const { stage, answer, product, choices } = question;
   const attempts: Attempt[] = [];
   const startedAt = performance.now();
   let locked = false;
@@ -243,7 +251,7 @@ function renderQuestion(stage: Factor) {
   };
   next.onclick = () => {
     clearTrial?.();
-    renderQuestion(stage);
+    renderQuestion(fixedStage);
   };
   app.querySelector('h1')?.focus();
 

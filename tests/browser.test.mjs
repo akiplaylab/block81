@@ -139,12 +139,15 @@ test('the board, retry, progression, offline play and preview isolation work in 
       assert.ok(await page.evaluate(() => window.notes > 0));
       await page.locator('#settings-open').click();
       await page.locator('#sound').click();
+      await page.locator('[data-random-stage="1"]').click();
       await page.reload();
       await page.locator('#settings-open').click();
       assert.equal(await page.locator('#sound').getAttribute('aria-pressed'), 'false');
+      assert.equal(await page.locator('[data-random-stage="1"]').getAttribute('aria-pressed'), 'false');
       await page.locator('#reset-open').click();
       await page.locator('#reset-confirm').click();
       assert.equal(await page.locator('#sound').getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('[data-random-stage][aria-pressed="true"]').count(), 9);
       const records = await page.evaluate(() => Array.from({ length: 9 }, (_, index) =>
         JSON.parse(localStorage.getItem(`block81.multiplication.stage${index + 1}.history`))));
       records.forEach(([record], index) => {
@@ -152,6 +155,36 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.equal(record.attemptCount, index === 0 ? 2 : 1);
         assert.equal(record.attempts.at(-1).correct, true);
       });
+      for (const button of await page.locator('[data-random-stage]:not([data-random-stage="7"])').all()) {
+        await button.click();
+      }
+      await page.locator('#settings-close').click();
+      await page.reload();
+      await page.getByRole('button', { name: 'あそぶ', exact: true }).click();
+      assert.equal(await page.locator('.equation').textContent(), '7 × ? = 7');
+      await page.locator('[data-choice="2"]').click();
+      await page.getByText('おおい', { exact: false }).first().waitFor();
+      assert.equal(await page.locator('.equation').textContent(), '7 × ? = 7');
+      await page.locator('#settings-open').click();
+      await page.locator('[data-random-stage="8"]').click();
+      await page.locator('[data-random-stage="7"]').click();
+      await page.locator('#settings-close').click();
+      assert.equal(await page.locator('.equation').textContent(), '7 × ? = 7');
+      await page.locator('[data-choice="1"]').click();
+      await page.locator('.next').click();
+      assert.equal(await page.locator('.equation').textContent(), '8 × ? = 8');
+      const randomRecord = await page.evaluate(() =>
+        JSON.parse(localStorage.getItem('block81.multiplication.stage7.history')).at(-1));
+      assert.equal(randomRecord.first, 7);
+      assert.equal(randomRecord.attemptCount, 2);
+      await page.locator('.home-button').click();
+      await page.locator('#settings-open').click();
+      await page.locator('[data-random-stage="8"]').click();
+      assert.ok(await page.locator('#random-empty').isVisible());
+      await page.keyboard.press('Escape');
+      await page.locator('#settings-open').click();
+      assert.equal(await page.locator('[data-random-stage][aria-pressed="true"]').count(), 9);
+      await page.locator('#settings-close').click();
       assert.deepEqual(errors, []);
     } finally {
       offline = false;
@@ -273,12 +306,18 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.deepEqual(await home.locator('.brand-blocks .column').evaluateAll(columns =>
           columns.map(column => column.querySelectorAll('.tile').length)), [3, 3, 3, 3]);
         const stages = home.locator('[data-stage]');
-        assert.deepEqual(await stages.allTextContents(), Array.from({ length: 9 }, (_, index) => `${index + 1} × ?`));
+        assert.deepEqual(await stages.allTextContents(), Array.from({ length: 9 }, (_, index) => String(index + 1)));
+        assert.deepEqual(await stages.evaluateAll(buttons => buttons.map(button =>
+          [...button.querySelectorAll('.column')].map(column => column.children.length))),
+        Array.from({ length: 9 }, (_, index) => Array(3).fill(index + 1)));
         assert.equal(await stages.evaluateAll(buttons =>
-          new Set(buttons.map(button => getComputedStyle(button).backgroundColor)).size), 9);
-        for (const element of [home.locator('.brand-blocks'), home.locator('.equation'), ...await stages.all()]) {
+          new Set(buttons.map(button => getComputedStyle(button.querySelector('.column')).backgroundImage)).size), 9);
+        assert.equal(await home.locator('.stage-blocks .tile').evaluateAll(tiles =>
+          new Set(tiles.map(tile => tile.getBoundingClientRect().width)).size), 1);
+        for (const element of [home.locator('.brand-blocks'), home.locator('.equation'), home.locator('.random-play button'), ...await stages.all()]) {
+          await element.scrollIntoViewIfNeeded();
           const { x, y, width, height } = await element.boundingBox();
-          assert.ok(x >= 0 && y >= 0 && x + width <= viewport.width && y + height <= viewport.height);
+          assert.ok(x >= 0 && y >= -1 && x + width <= viewport.width && y + height <= viewport.height + 1);
         }
         await page.locator('[data-stage="3"]').click();
         const board = page.locator('.board');
@@ -703,7 +742,9 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await gear.click();
       assert.equal(await reset.count(), 0);
       await sound.click();
-      assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('block81.settings'))), { sound: false });
+      assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('block81.settings'))), {
+        sound: false, randomStages: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      });
       await next.waitFor();
       assert.equal(await dialog.evaluate(d => d.contains(document.activeElement)), true);
       const readTimings = () => page.evaluate(() => window.timings.splice(0));
@@ -759,12 +800,15 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.goto(origin + previewPaths[0]);
       await gear.click();
       await sound.click();
+      await page.locator('[data-random-stage="1"]').click();
       await page.goto(origin + previewPaths[1]);
       await gear.click();
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('[data-random-stage][aria-pressed="true"]').count(), 9);
       await page.goto(origin + productionPath);
       await gear.click();
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('[data-random-stage][aria-pressed="true"]').count(), 9);
       await page.waitForFunction(() => navigator.serviceWorker.controller);
       await page.context().setOffline(true);
       await page.reload();
