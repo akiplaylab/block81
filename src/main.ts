@@ -421,11 +421,6 @@ function renderQuestion(fixedStage?: Factor) {
     };
   }
 
-  async function revealAnswer(source: HTMLElement) {
-    if (!reduced.matches) await flyAnswerNumber(source, unknown);
-    if (currentScreen === screen) unknown.textContent = String(answer);
-  }
-
   function setCompletedLayout(completed: boolean) {
     board.classList.toggle('completed', completed);
     rainbow.hidden = !completed;
@@ -512,12 +507,13 @@ function renderQuestion(fixedStage?: Factor) {
     const result = compareAnswer(choice, answer);
     attempts.push({ selected: choice, correct: result === 'correct' });
     const placement = game.dataset.method === 'blocks' ? placeBlocks(button, choice, result) : undefined;
-    await Promise.all([
-      placement?.moveToBoard(),
-      result === 'correct' && revealAnswer(button.querySelector('strong') ?? button),
-    ]);
+    if (placement) await placement.moveToBoard();
+    else if (result === 'correct' && !reduced.matches) {
+      await flyAnswerNumber(button.querySelector('strong') ?? button, unknown);
+    }
     if (currentScreen !== screen) return;
     if (result === 'correct') {
+      unknown.textContent = String(answer);
       saveMultiplicationCompletion(base, question, attempts, startedAt);
       correct++;
       game.querySelector('.score strong')!.textContent = String(correct);
