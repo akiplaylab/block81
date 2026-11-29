@@ -336,16 +336,18 @@ main { position: relative; }
   border-radius: inherit;
 }
 .solid .column {
-  background: linear-gradient(110deg, var(--light), var(--mid) 48%, var(--dark));
+  background: linear-gradient(150deg, var(--light), var(--mid) 48%, var(--dark));
   box-shadow: inset 0 0 0 1px var(--edge), inset 0 2px 1px #ffffff85, inset 0 -3px 0 #63377721, 0 2px 4px #51699b36;
 }
 .solid .column::before {
   content: "";
   position: absolute;
-  inset: 2px auto 2px 17%;
-  width: 26%;
-  border-radius: 100px;
-  background: linear-gradient(#ffffffa0, #ffffff0d);
+  inset: calc(var(--cell) * .12) auto auto calc(var(--cell) * .13);
+  width: calc(var(--cell) * .26);
+  height: calc(var(--cell) * .13);
+  border-radius: 100%;
+  background: #ffffffb3;
+  transform: rotate(-23deg);
   pointer-events: none;
 }
 .brand-blocks {

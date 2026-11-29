@@ -4,9 +4,13 @@ import './style.css';
 
 const app = document.querySelector<HTMLElement>('#app')!;
 const base = import.meta.env.BASE_URL;
+const columnNotes = [60, 62, 64, 67, 69, 72, 74, 76, 79];
+const columnAudioLeadMs = 32;
 let correct = 0;
 let screen = 0;
 let audio: AudioContext | undefined;
+let answerSound: GainNode | undefined;
+let columnTimbre: PeriodicWave | undefined;
 
 function prepareSound() {
   try {
@@ -20,6 +24,7 @@ function prepareSound() {
 function playSuccess() {
   if (!audio || audio.state !== 'running') return;
   const context = audio;
+  const output = answerSoundOutput(context);
   const start = context.currentTime;
   [587.33, 739.99, 880].forEach((frequency, index) => {
     const at = start + index * 0.075;
@@ -29,10 +34,52 @@ function playSuccess() {
     volume.gain.setValueAtTime(0, at);
     volume.gain.linearRampToValueAtTime(0.09, at + 0.012);
     volume.gain.linearRampToValueAtTime(0, at + 0.15);
-    tone.connect(volume).connect(context.destination);
+    tone.connect(volume).connect(output);
     tone.start(at);
     tone.stop(at + 0.15);
   });
+}
+
+function answerSoundOutput(context: AudioContext) {
+  if (!answerSound) {
+    answerSound = context.createGain();
+    answerSound.connect(context.destination);
+  }
+  return answerSound;
+}
+
+function stopAnswerSound() {
+  answerSound?.disconnect();
+  answerSound = undefined;
+}
+
+function playColumns(delays: number[]) {
+  if (!audio || audio.state !== 'running') return 0;
+  const context = audio;
+  const output = answerSoundOutput(context);
+  const timbre = columnTimbre ??= context.createPeriodicWave(
+    new Float32Array(6), Float32Array.of(0, 1, .26, .14, .07, .04)
+  );
+  const voices = delays.map((_, index) => {
+    const frequency = 440 * 2 ** ((columnNotes[index] - 69) / 12);
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    tone.setPeriodicWave(timbre);
+    tone.frequency.value = frequency;
+    tone.connect(volume).connect(output);
+    return { tone, gain: volume.gain };
+  });
+  const start = context.currentTime + columnAudioLeadMs / 1000;
+  voices.forEach(({ tone, gain }, index) => {
+    const at = start + delays[index] / 1000;
+    gain.setValueAtTime(0, at);
+    gain.linearRampToValueAtTime(.072, at + .004);
+    gain.exponentialRampToValueAtTime(.011, at + .023);
+    gain.exponentialRampToValueAtTime(.0002, at + .18);
+    tone.start(at);
+    tone.stop(at + .19);
+  });
+  return columnAudioLeadMs;
 }
 
 function blocks(rows: number, columns: number) {
@@ -42,6 +89,7 @@ function blocks(rows: number, columns: number) {
 }
 
 function renderHome(moveFocus = false) {
+  stopAnswerSound();
   screen++;
   document.body.classList.remove('playing');
   app.innerHTML = `
@@ -67,6 +115,7 @@ function renderHome(moveFocus = false) {
 }
 
 function renderQuestion(stage: Factor) {
+  stopAnswerSound();
   const currentScreen = ++screen;
   document.body.classList.add('playing');
   const question = makeQuestion(stage);
@@ -172,18 +221,23 @@ function renderQuestion(stage: Factor) {
       app.querySelector('.score strong')!.textContent = String(correct);
       if (!reduced.matches) {
         const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
+        const delays = Array.from({ length: answer }, (_, index) => index * interval);
+        const lead = playColumns(delays);
+        const colorStart = document.timeline.currentTime;
         await Promise.all([...placed.children].map((column, index) => {
           const color = document.createElement('span');
           color.className = 'column-color';
           color.style.backgroundSize = `${answer * 100}% 100%`;
           color.style.backgroundPositionX = answer === 1 ? '0%' : `${index * 100 / (answer - 1)}%`;
           column.prepend(color);
-          return color.animate([{ opacity: 0 }, { opacity: 1 }], {
-            delay: index * interval,
+          const animation = color.animate([{ opacity: 0 }, { opacity: 1 }], {
+            delay: lead + delays[index],
             duration: 100,
             easing: 'ease-out',
             fill: 'backwards',
-          }).finished;
+          });
+          if (colorStart !== null) animation.startTime = colorStart;
+          return animation.finished;
         }));
         if (currentScreen !== screen) return;
       }
