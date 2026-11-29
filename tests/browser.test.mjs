@@ -121,11 +121,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       }
 
       await page.locator('#settings-open').click();
-      for (const speed of ['quicker', 'normal', 'fast']) {
-        const option = page.locator(`input[value="${speed}"]`);
-        await option.check();
-        assert.ok(await option.isChecked());
-      }
+      assert.equal(await page.getByRole('radio').count(), 0);
       await page.locator('#settings-close').click();
       for (let stage = 1; stage <= 9; stage++) {
         await page.locator(`[data-stage="${stage}"]`).click();
@@ -146,11 +142,9 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.reload();
       await page.locator('#settings-open').click();
       assert.equal(await page.locator('#sound').getAttribute('aria-pressed'), 'false');
-      assert.ok(await page.locator('input[value="fast"]').isChecked());
       await page.locator('#reset-open').click();
       await page.locator('#reset-confirm').click();
       assert.equal(await page.locator('#sound').getAttribute('aria-pressed'), 'true');
-      assert.ok(await page.locator('input[value="normal"]').isChecked());
       const records = await page.evaluate(() => Array.from({ length: 9 }, (_, index) =>
         JSON.parse(localStorage.getItem(`block81.multiplication.stage${index + 1}.history`))));
       records.forEach(([record], index) => {
@@ -333,7 +327,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await choose(2);
         if (viewport.width === 768) {
           assert.ok(await board.locator('.placed').evaluate(placed =>
-            placed.getAnimations().some(animation => animation.effect.getTiming().duration === 330)));
+            placed.getAnimations().some(animation => animation.effect.getTiming().duration === 210)));
         }
         await status.filter({ hasText: 'たりない' }).waitFor();
         assert.equal(await rainbow.isVisible(), false);
@@ -367,8 +361,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.deepEqual(flight, viewport.width === 768
           ? { count: 1, value: '3', slot: '?' }
           : { count: 0, value: null, slot: '3' });
-        await checkCompletion(3, 3);
-        assert.equal(await page.locator('.number-flyer').count(), 0);
+        if (viewport.width === 768) await page.waitForFunction(() => document.querySelector('.completion-burst'));
         const burst = page.locator('.completion-burst');
         if (viewport.width === 768) {
           assert.deepEqual(await burst.evaluate(layer => {
@@ -385,6 +378,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
         } else {
           assert.equal(await burst.count(), 0);
         }
+        await checkCompletion(3, 3);
+        assert.equal(await page.locator('.number-flyer').count(), 0);
         const historyKey = 'block81.multiplication.stage3.history';
         const [completion] = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), historyKey);
         const { elapsedMs, completedAt, ...record } = completion;
@@ -393,7 +388,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           attempts: [{ selected: 2, correct: false }, { selected: 4, correct: false }, { selected: 3, correct: true }],
           attemptCount: 3,
         });
-        assert.ok(elapsedMs >= 1900);
+        assert.ok(Number.isInteger(elapsedMs) && elapsedMs >= 0);
         assert.equal(new Date(completedAt).toISOString(), completedAt);
         assert.equal(await equation.textContent(), '3 × 3 = 9');
         assert.equal(await score.textContent(), '1');
@@ -470,7 +465,19 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.ok(Math.abs(short.x - firstColumn.x) <= 4);
         assert.equal(short.y, firstColumn.y);
         assert.ok(short.x + short.width < (await columns.last().boundingBox()).x);
-        await page.locator('[data-choice="2"]:not([aria-disabled])').waitFor();
+        assert.equal(await board.locator('.trial').evaluate(trial => getComputedStyle(trial).opacity), '0.76');
+        assert.equal(await answerButton(2).getAttribute('aria-disabled'), null);
+        const shake = await answerButton(2).evaluate(button =>
+          button.getAnimations().find(animation => animation.effect.getTiming().duration === 280)
+            ?.effect.getKeyframes().map(frame => frame.translate));
+        assert.deepEqual(shake, viewport.width === 768 ? ['0px', '-5px', '5px', '-5px', '5px', '0px'] : undefined);
+        await page.locator('#settings-open').click();
+        await answerButton(3).evaluate(button => button.click());
+        assert.equal(await board.locator('.correct-placement').count(), 0);
+        await page.locator('#settings-close').click();
+        await answerButton(2).evaluate(button => button.click());
+        await status.filter({ hasText: 'たりない' }).waitFor();
+        assert.equal(await board.locator('.trial').count(), 1);
 
         const columnPitch = (await columns.nth(1).boundingBox()).x - firstColumn.x;
         await choose(5);
@@ -491,7 +498,9 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.ok(placed.x + placed.width > expandedBoard.x + expandedBoard.width);
         assert.ok(placed.x >= 0 && placed.x + placed.width <= viewport.width);
         await page.locator('[data-choice="5"]:not([aria-disabled])').waitFor();
+        await board.locator('.placed').waitFor({ state: 'detached' });
         assert.deepEqual(await board.boundingBox(), compactBoard);
+        assert.equal(await page.locator('.feedback [role="status"]').textContent(), '');
         await choose(3);
         if (viewport.width === 768) {
           await page.waitForFunction(() => {
@@ -544,12 +553,12 @@ test('the board, retry, progression, offline play and preview isolation work in 
             }).then(handle => handle.jsonValue());
             assert.ok(coloring.gap > 0);
             assert.equal(coloring.moving, false);
-            const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
+            const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
             const lead = coloring.colors[0].delay;
             assert.ok(lead === 0 || lead === 32);
             assert.deepEqual(coloring.colors.map(color => color.delay), Array.from({ length: answer }, (_, index) => lead + index * interval));
             assert.ok(coloring.colors.every(color =>
-              color.duration === 100 && color.backgroundSize === `${answer * 100}% 100%` &&
+              color.duration === 70 && color.backgroundSize === `${answer * 100}% 100%` &&
               color.backgroundImage.startsWith('linear-gradient')));
             assert.equal(coloring.colors[0].backgroundPositionX, '0%');
             assert.equal(coloring.colors.at(-1).backgroundPositionX, answer === 1 ? '0%' : '100%');
@@ -648,7 +657,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
     });
   }
 
-  await t.test('settings preserve the current round, snapshot motion and stop scheduled sound', async () => {
+  await t.test('settings preserve the current round, keep fixed motion and stop scheduled sound', async () => {
     const page = await browser.newPage({ reducedMotion: 'no-preference' });
     try {
       await page.addInitScript(() => {
@@ -674,7 +683,6 @@ test('the board, retry, progression, offline play and preview isolation work in 
       const gear = page.getByRole('button', { name: 'せってい' });
       const dialog = page.getByRole('dialog', { name: 'せってい' });
       const sound = dialog.getByRole('button', { name: 'おと' });
-      const speed = name => dialog.getByRole('radio', { name, exact: true });
       const close = () => dialog.getByRole('button', { name: 'とじる' }).click();
       const reset = dialog.getByRole('button', { name: 'はじめの せっていに もどす' });
       const choose = () => page.locator('[data-choice="9"]').click();
@@ -682,10 +690,11 @@ test('the board, retry, progression, offline play and preview isolation work in 
       const historyKey = 'block81.multiplication.stage3.history';
       await page.goto(origin + productionPath);
       assert.equal(await page.locator('#offline-ready').isVisible(), false);
+      await page.evaluate(() => localStorage.setItem('block81.settings', JSON.stringify({ sound: true, speed: 'normal' })));
+      await page.reload();
       await gear.click();
-      assert.equal(await speed('ふつう').isChecked(), true);
+      assert.equal(await dialog.getByRole('radio').count(), 0);
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
-      await speed('すこし はやい').check();
       await close();
       assert.equal(await gear.evaluate(button => button === document.activeElement), true);
       await page.locator('[data-stage="3"]').click();
@@ -694,18 +703,18 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await gear.click();
       assert.equal(await reset.count(), 0);
       await sound.click();
-      await speed('はやい').check();
+      assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('block81.settings'))), { sound: false });
       await next.waitFor();
       assert.equal(await dialog.evaluate(d => d.contains(document.activeElement)), true);
       const readTimings = () => page.evaluate(() => window.timings.splice(0));
-      const expected = factor => [
-        ['placed', 330 * factor, 0],
-        ['number-flyer', 250 * factor, 0],
-        ...Array.from({ length: 9 }, (_, index) => ['column-color', 100 * factor, 32 + index * (45 * factor)]),
-        ['placed', 180 * factor, 0],
-        ['rainbow-block', 350 * factor, 0],
+      const expected = [
+        ['placed', 231, 0],
+        ['number-flyer', 175, 0],
+        ...Array.from({ length: 9 }, (_, index) => ['column-color', 70, 32 + index * 31.5]),
+        ['placed', 126, 0],
+        ['rainbow-block', 245, 0],
       ];
-      assert.deepEqual(await readTimings(), expected(.85));
+      assert.deepEqual(await readTimings(), expected);
       const readAudio = () => page.evaluate(() => window.audioEvents.splice(0));
       const audio = await readAudio();
       assert.equal(audio.filter(([event]) => event === 'start').length, 9);
@@ -717,7 +726,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await choose();
       await next.waitFor();
       const fastTimings = await readTimings();
-      assert.deepEqual(fastTimings, expected(.7));
+      assert.deepEqual(fastTimings, expected);
       assert.deepEqual(await readAudio(), []);
       await gear.click();
       await sound.click();
@@ -737,31 +746,25 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.reload();
       await gear.click();
       assert.equal(await sound.getAttribute('aria-pressed'), 'false');
-      assert.equal(await speed('はやい').isChecked(), true);
       await reset.click();
       const confirmation = page.getByRole('dialog', { name: 'はじめの せっていに もどす？' });
       const no = confirmation.getByRole('button', { name: 'いいえ' });
       assert.equal(await no.evaluate(button => button === document.activeElement), true);
       await no.click();
-      assert.equal(await speed('はやい').isChecked(), true);
       await reset.click();
       await confirmation.getByRole('button', { name: 'はい' }).click();
-      assert.equal(await speed('ふつう').isChecked(), true);
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
       assert.equal(await page.evaluate(key => localStorage.getItem(key), historyKey), history);
 
       await page.goto(origin + previewPaths[0]);
       await gear.click();
       await sound.click();
-      await speed('はやい').check();
       await page.goto(origin + previewPaths[1]);
       await gear.click();
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
-      assert.equal(await speed('ふつう').isChecked(), true);
       await page.goto(origin + productionPath);
       await gear.click();
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
-      assert.equal(await speed('ふつう').isChecked(), true);
       await page.waitForFunction(() => navigator.serviceWorker.controller);
       await page.context().setOffline(true);
       await page.reload();
@@ -772,18 +775,15 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.reload();
       await gear.click();
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
-      assert.equal(await speed('ふつう').isChecked(), true);
       await page.addInitScript(() => {
         Object.defineProperty(window, 'localStorage', { get() { throw new Error('storage unavailable'); } });
       });
       await page.reload();
       await gear.click();
       await sound.click();
-      await speed('はやい').check();
       await close();
       await gear.click();
       assert.equal(await sound.getAttribute('aria-pressed'), 'false');
-      assert.equal(await speed('はやい').isChecked(), true);
     } finally {
       await page.close();
     }
@@ -852,8 +852,10 @@ test('the board, retry, progression, offline play and preview isolation work in 
         if (answer === 9) {
           await page.locator('.choice').first().click();
           await page.locator('.placed').waitFor({ state: 'detached' });
-          assert.deepEqual(await takeTimings(), [['placed', 330, 0], ['placed', 950, 0], ['placed', 330, 0]]);
-          assert.deepEqual(await takeNotes(), []);
+          assert.deepEqual(await takeTimings(), [['placed', 210, 0], ['placed', 210, 0], ['choice', 280, 0]]);
+          const wrongNotes = await takeNotes();
+          assert.deepEqual(wrongNotes.map(note => note.frequency), [440, Math.fround(329.63)]);
+          assert.ok(Math.abs(wrongNotes[1].at - wrongNotes[0].at - .08) < .0001);
         }
         await page.locator(`[data-choice="${answer}"]`).click();
         await checkBlock10Gloss('.correct-placement .column');
@@ -862,13 +864,13 @@ test('the board, retry, progression, offline play and preview isolation work in 
           await checkBlock10Gloss('.correct-placement .column');
         }
         await page.locator('.result').waitFor();
-        const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
+        const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
         assert.deepEqual(await takeTimings(), [
-          ['placed', 330, 0],
-          ['number-flyer', 250, 0],
-          ...Array.from({ length: answer }, (_, index) => ['column-color', 100, 32 + index * interval]),
-          ...(answer > 1 ? [['placed', 180, 0]] : []),
-          ['rainbow-block', 350, 0],
+          ['placed', 231, 0],
+          ['number-flyer', 175, 0],
+          ...Array.from({ length: answer }, (_, index) => ['column-color', 70, 32 + index * interval]),
+          ...(answer > 1 ? [['placed', 126, 0]] : []),
+          ['rainbow-block', 245, 0],
         ]);
         const notes = await takeNotes();
         const columnNotes = notes.filter(note => note.type === 'custom');

@@ -30,18 +30,18 @@ function prepareSound() {
   }
 }
 
-function playSuccess() {
+function playFeedbackNotes(notes: readonly number[], spacing: number, peak: number) {
   if (!settings.soundEnabled || !audio || audio.state !== 'running') return;
   const context = audio;
   const output = answerSoundOutput(context);
   const start = context.currentTime;
-  completionNotes.forEach((frequency, index) => {
-    const at = start + index * 0.06;
+  notes.forEach((frequency, index) => {
+    const at = start + index * spacing;
     const tone = context.createOscillator();
     const volume = context.createGain();
     tone.frequency.value = frequency;
     volume.gain.setValueAtTime(.00024, at);
-    volume.gain.exponentialRampToValueAtTime(.108, at + .012);
+    volume.gain.exponentialRampToValueAtTime(peak, at + .012);
     volume.gain.exponentialRampToValueAtTime(.00024, at + .14);
     tone.connect(volume).connect(output);
     trackTone(tone);
@@ -105,7 +105,7 @@ function blocks(rows: number, columns: number) {
   ).join('');
 }
 
-async function flyAnswerNumber(source: HTMLElement, destination: HTMLElement, duration: number) {
+async function flyAnswerNumber(source: HTMLElement, destination: HTMLElement) {
   const from = source.getBoundingClientRect();
   const to = destination.getBoundingClientRect();
   const destinationStyle = getComputedStyle(destination);
@@ -129,19 +129,18 @@ async function flyAnswerNumber(source: HTMLElement, destination: HTMLElement, du
     await flyer.animate([
       { transform: `translate(${dx}px, ${dy}px) translate(-50%, -50%)` },
       { transform: 'translate(-50%, -50%)' },
-    ], { duration, easing: 'cubic-bezier(.24,.78,.24,1)', fill: 'both' }).finished.catch(() => undefined);
+    ], { duration: 175, easing: 'cubic-bezier(.24,.78,.24,1)', fill: 'both' }).finished.catch(() => undefined);
   } finally {
     flyer.remove();
     source.style.visibility = '';
   }
 }
 
-function burstCompletion(block: HTMLElement, durationMultiplier: number) {
+function burstCompletion(block: HTMLElement) {
   const bounds = block.getBoundingClientRect();
   const burst = document.createElement('span');
   burst.className = 'completion-burst';
   burst.setAttribute('aria-hidden', 'true');
-  burst.style.setProperty('--burst-duration', `${670 * durationMultiplier}ms`);
   const hues = [44, 52, 326, 190, 268];
   const count = 12;
 
@@ -237,19 +236,29 @@ function renderQuestion(stage: Factor) {
   const success = app.querySelector<HTMLElement>('.result')!;
   const next = app.querySelector<HTMLButtonElement>('.next')!;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  app.querySelector<HTMLButtonElement>('.home-button')!.onclick = () => renderHome(true);
-  next.onclick = () => renderQuestion(stage);
+  let clearTrial: (() => void) | undefined;
+  app.querySelector<HTMLButtonElement>('.home-button')!.onclick = () => {
+    clearTrial?.();
+    renderHome(true);
+  };
+  next.onclick = () => {
+    clearTrial?.();
+    renderQuestion(stage);
+  };
   app.querySelector('h1')?.focus();
 
   async function select(button: HTMLButtonElement) {
-    if (locked) return;
+    if (locked || settings.open) return;
+    if (clearTrial) {
+      clearTrial();
+      stopAnswerSound();
+    }
     locked = true;
     prepareSound();
     for (const item of buttons) item.setAttribute('aria-disabled', 'true');
 
     const choice = Number(button.dataset.choice) as Factor;
     const result = compareAnswer(choice, answer);
-    const durationMultiplier = result === 'correct' ? settings.durationMultiplier : 1;
     attempts.push({ selected: choice, correct: result === 'correct' });
     const overflowColumns = Math.max(0, choice - answer);
     const source = button.querySelector<HTMLElement>('.choice-blocks')!;
@@ -259,53 +268,53 @@ function renderQuestion(stage: Factor) {
     board.append(placed);
     source.style.visibility = 'hidden';
 
-    function offset() {
+    async function moveToBoard() {
       const from = source.getBoundingClientRect();
       const to = placed.getBoundingClientRect();
-      return `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`;
-    }
-
-    async function move(toBoard: boolean) {
       const fromPadding = getComputedStyle(boardArea).paddingRight;
-      if (!toBoard) boardArea.style.removeProperty('--overflow-columns');
-      const sourceTransform = offset();
-      if (toBoard && overflowColumns > 0) {
+      if (overflowColumns > 0) {
         boardArea.style.setProperty('--overflow-columns', String(overflowColumns));
       }
-      const timing = {
-        duration: reduced.matches ? 0 : 330 * durationMultiplier,
-        easing: 'ease-in-out',
-      };
-      const blockMove = placed.animate([
-        { transform: toBoard ? sourceTransform : 'none' },
-        { transform: toBoard ? 'none' : sourceTransform },
-      ], { ...timing, fill: toBoard ? 'none' : 'forwards' });
-      if (overflowColumns === 0) {
-        await blockMove.finished;
+      if (reduced.matches) return;
+
+      const translate = `${from.left - to.left}px ${from.top - to.top}px`;
+      const scale = `${from.width / to.width} ${from.height / to.height}`;
+      if (result === 'correct') {
+        await placed.animate([
+          { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+          { transform: 'none' },
+        ], { duration: 231, easing: 'ease-in-out' }).finished;
         return;
       }
-      const spaceMove = boardArea.animate([
+
+      const flight = { duration: 210, easing: 'cubic-bezier(.24,.78,.24,1)' };
+      const position = placed.animate([{ translate }, { translate: '0 0' }], flight);
+      const growth = placed.animate([{ scale }, { scale: '1', offset: .3 }, { scale: '1' }], {
+        duration: 210,
+        easing: 'ease-in-out',
+      });
+      const space = overflowColumns > 0 && boardArea.animate([
         { paddingRight: fromPadding },
         { paddingRight: getComputedStyle(boardArea).paddingRight },
-      ], timing);
-      await Promise.all([blockMove.finished, spaceMove.finished]);
+      ], flight);
+      await Promise.all([position.finished, growth.finished, space && space.finished]);
     }
 
     async function revealAnswer() {
       if (!reduced.matches) {
-        await flyAnswerNumber(button.querySelector('strong')!, unknown, 250 * durationMultiplier);
+        await flyAnswerNumber(button.querySelector('strong')!, unknown);
       }
       if (currentScreen === screen) unknown.textContent = String(answer);
     }
 
-    await Promise.all([move(true), result === 'correct' && revealAnswer()]);
+    await Promise.all([moveToBoard(), result === 'correct' && revealAnswer()]);
     if (currentScreen !== screen) return;
     if (result === 'correct') {
       saveMultiplicationCompletion(base, question, attempts, startedAt);
       correct++;
       app.querySelector('.score strong')!.textContent = String(correct);
       if (!reduced.matches) {
-        const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1)) * durationMultiplier;
+        const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
         const delays = Array.from({ length: answer }, (_, index) => index * interval);
         playColumns(delays);
         const colorStart = document.timeline.currentTime;
@@ -317,7 +326,7 @@ function renderQuestion(stage: Factor) {
           column.prepend(color);
           const animation = color.animate([{ opacity: 0 }, { opacity: 1 }], {
             delay: columnAudioLeadMs + delays[index],
-            duration: 100 * durationMultiplier,
+            duration: 70,
             easing: 'ease-out',
             fill: 'backwards',
           });
@@ -331,7 +340,7 @@ function renderQuestion(stage: Factor) {
         await placed.animate([
           { columnGap: 'var(--column-gap)' },
           { columnGap: '0px' },
-        ], { duration: 180 * durationMultiplier, easing: 'ease-in-out', fill: 'forwards' }).finished;
+        ], { duration: 126, easing: 'ease-in-out', fill: 'forwards' }).finished;
         if (currentScreen !== screen) return;
       }
       const mergedColumn = placed.firstElementChild!.getBoundingClientRect();
@@ -340,7 +349,7 @@ function renderQuestion(stage: Factor) {
       board.classList.add('completed');
       board.setAttribute('aria-label', `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
       rainbow.hidden = false;
-      playSuccess();
+      playFeedbackNotes(completionNotes, .06, .108);
       if (!reduced.matches) {
         const bounds = rainbow.getBoundingClientRect();
         const startWidth = mergedColumn.width * answer;
@@ -351,31 +360,35 @@ function renderQuestion(stage: Factor) {
           { transform: 'scale(1.10)', offset: .39 },
           { transform: 'scale(.97)', offset: .68 },
           { transform: 'scale(1)' },
-        ], { duration: 350 * durationMultiplier, easing: 'ease-out' }).finished;
+        ], { duration: 245, easing: 'ease-out' }).finished;
         if (currentScreen !== screen) return;
       }
       choicesPanel.hidden = true;
       success.hidden = false;
       next.hidden = false;
       if (!settings.open) next.focus();
-      if (!reduced.matches) burstCompletion(rainbow, durationMultiplier);
+      if (!reduced.matches) burstCompletion(rainbow);
       return;
     }
 
+    placed.classList.add('trial');
     status.textContent = result === 'short' ? 'ちょっと たりないね' : 'ちょっと おおいね';
-    const shake = reduced.matches ? 0 : 4;
-    await placed.animate(
-      [{ transform: 'translateX(0)' }, { transform: `translateX(-${shake}px)`, offset: 0.08 },
-        { transform: `translateX(${shake}px)`, offset: 0.16 }, { transform: 'translateX(0)', offset: 0.25 },
-        { transform: 'translateX(0)' }],
-      { duration: 950 }
-    ).finished;
-    if (currentScreen !== screen) return;
-    await move(false);
-    if (currentScreen !== screen) return;
-    placed.remove();
-    source.style.visibility = '';
-    status.textContent = '';
+    playFeedbackNotes([440, 329.63], .08, .0576);
+    const shake = reduced.matches ? undefined : button.animate([
+      { translate: '0' }, { translate: '-5px' }, { translate: '5px' },
+      { translate: '-5px' }, { translate: '5px' }, { translate: '0' },
+    ], { duration: 280, easing: 'ease-in-out' });
+
+    const timer = window.setTimeout(() => clearTrial?.(), 950);
+    clearTrial = () => {
+      window.clearTimeout(timer);
+      shake?.cancel();
+      placed.remove();
+      boardArea.style.removeProperty('--overflow-columns');
+      source.style.visibility = '';
+      status.textContent = '';
+      clearTrial = undefined;
+    };
     for (const item of buttons) item.removeAttribute('aria-disabled');
     locked = false;
   }

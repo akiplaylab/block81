@@ -346,9 +346,6 @@ main { position: relative; }
 body:has(.settings-dialog[open]) { touch-action: pan-y; }
 .settings-dialog::backdrop { background: #21376270; }
 .settings-dialog h2 { margin: 0 0 8px; font-size: 1.2rem; }
-#settings fieldset { display: grid; gap: 6px; min-width: 0; margin: 10px 0 0; padding: 0; border: 0; }
-#settings legend { margin-bottom: 6px; font-size: .95rem; }
-#settings fieldset label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
 .settings-dialog form { margin-top: 10px; }
 .settings-dialog form[method="dialog"] { text-align: right; }
 
@@ -400,7 +397,7 @@ body:has(.settings-dialog[open]) { touch-action: pan-y; }
   color: hsl(var(--hue), 95%, 60%);
   font-size: clamp(16px, 4vw, 34px);
   text-shadow: 0 0 5px white, 0 0 10px white;
-  animation: completion-burst var(--burst-duration) ease-out both;
+  animation: completion-burst 469ms ease-out both;
 }
 @keyframes completion-burst {
   from { transform: translate(-50%, -50%) scale(.25); opacity: 0; }
@@ -509,6 +506,7 @@ body:has(.settings-dialog[open]) { touch-action: pan-y; }
 }
 .choice strong { font-size: clamp(1.1rem, 4.8dvh, 1.85rem); line-height: 1.1; }
 .choice-blocks { --cell: var(--choice-cell); --column-gap: 2px; }
+.placed.trial { opacity: .76; }
 .choice[aria-disabled="true"] { cursor: default; }
 .feedback {
   height: 1.65rem;
