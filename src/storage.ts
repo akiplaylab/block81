@@ -2,15 +2,18 @@ import type { Factor, makeQuestion } from './game';
 
 export type Attempt = { selected: Factor; correct: boolean };
 
+export function storagePrefix(base: string) {
+  const preview = /\/test\/(pr-\d+)\/$/.exec(base)?.[1];
+  return preview ? `block81.test.${preview}` : 'block81';
+}
+
 export function saveMultiplicationCompletion(
   base: string,
   { stage, product, choices }: ReturnType<typeof makeQuestion>,
   attempts: readonly Attempt[],
   startedAt: number,
 ) {
-  const preview = /\/test\/(pr-\d+)\/$/.exec(base)?.[1];
-  const prefix = preview ? `block81.test.${preview}` : 'block81';
-  const key = `${prefix}.multiplication.stage${stage}.history`;
+  const key = `${storagePrefix(base)}.multiplication.stage${stage}.history`;
   try {
     const raw = localStorage.getItem(key);
     let saved: unknown;

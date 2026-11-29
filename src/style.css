@@ -311,6 +311,73 @@ main { position: relative; }
   padding-block: calc(max(10px, env(safe-area-inset-top)) + var(--control) + 12px) max(12px, env(safe-area-inset-bottom));
 }
 .home-button span { font-size: 1.45em; line-height: 1; }
+
+#settings-open {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 3;
+  min-width: max(44px, var(--control));
+  min-height: 44px;
+  padding: 0;
+}
+
+.sound { min-width: 5.4em; margin-bottom: 12px; }
+.speaker {
+  width: 1.12em;
+  height: 1.15em;
+  background: #2688e5;
+  clip-path: polygon(0 31%, 24% 31%, 57% 0, 57% 100%, 24% 69%, 0 69%, 0 31%, 66% 33%, 66% 21%, 83% 31%, 90% 50%, 83% 69%, 66% 79%, 66% 67%, 74% 60%, 78% 50%, 74% 40%, 66% 33%);
+}
+.sound[aria-pressed="false"] .speaker { background: #65718d; clip-path: polygon(0 31%, 24% 31%, 57% 0, 57% 100%, 24% 69%, 0 69%); }
+
+.settings-dialog {
+  width: min(calc(100% - 24px), 420px);
+  max-height: calc(100% - 24px);
+  padding: clamp(12px, 4vw, 22px);
+  border: 2px solid white;
+  border-radius: 22px;
+  color: inherit;
+  background: #f5fbff;
+  box-shadow: 0 12px 42px #21376255;
+  touch-action: pan-y;
+}
+
+body:has(.settings-dialog[open]) { touch-action: pan-y; }
+.settings-dialog::backdrop { background: #21376270; }
+.settings-dialog h2 { margin: 0 0 8px; font-size: 1.2rem; }
+#settings fieldset { display: grid; gap: 6px; min-width: 0; margin: 10px 0 0; padding: 0; border: 0; }
+#settings legend { margin-bottom: 6px; font-size: .95rem; }
+#settings fieldset label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.settings-dialog form { margin-top: 10px; }
+.settings-dialog form[method="dialog"] { text-align: right; }
+
+#reset-open {
+  display: block;
+  margin: 10px 0 0;
+  min-height: 44px;
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  color: #425a80;
+  font: inherit;
+  font-size: .85rem;
+  text-decoration: underline;
+}
+
+.offline-ready {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 4px 0;
+  padding-top: 10px;
+  border-top: 1px solid #d4e2ee;
+  color: #425a80;
+  font-size: .75rem;
+  line-height: 1.5;
+}
+
+.offline-ready svg { flex: none; }
 .equation .first { color: #1263c7; }
 .unknown { min-width: 1.28em; color: #9c4709; background: #ffedcb; border-radius: .29em; }
 .reward {
