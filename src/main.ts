@@ -8,6 +8,7 @@ const app = document.querySelector<HTMLElement>('#app')!;
 const base = import.meta.env.BASE_URL;
 const columnNotes = [60, 62, 64, 67, 69, 72, 74, 76, 79];
 const columnAudioLeadMs = 32;
+const completionNotes = [523.25, 659.25, 783.99, 1046.5];
 let correct = 0;
 let screen = 0;
 let audio: AudioContext | undefined;
@@ -34,14 +35,14 @@ function playSuccess() {
   const context = audio;
   const output = answerSoundOutput(context);
   const start = context.currentTime;
-  [587.33, 739.99, 880].forEach((frequency, index) => {
-    const at = start + index * 0.075;
+  completionNotes.forEach((frequency, index) => {
+    const at = start + index * 0.06;
     const tone = context.createOscillator();
     const volume = context.createGain();
     tone.frequency.value = frequency;
-    volume.gain.setValueAtTime(0, at);
-    volume.gain.linearRampToValueAtTime(0.09, at + 0.012);
-    volume.gain.linearRampToValueAtTime(0, at + 0.15);
+    volume.gain.setValueAtTime(.00024, at);
+    volume.gain.exponentialRampToValueAtTime(.108, at + .012);
+    volume.gain.exponentialRampToValueAtTime(.00024, at + .14);
     tone.connect(volume).connect(output);
     trackTone(tone);
     tone.start(at);
