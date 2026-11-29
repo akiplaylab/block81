@@ -160,7 +160,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       }
       await page.locator('#settings-close').click();
       await page.reload();
-      await page.getByRole('button', { name: 'あそぶ', exact: true }).click();
+      await page.getByRole('button', { name: 'ランダム', exact: true }).click();
       assert.equal(await page.locator('.equation').textContent(), '7 × ? = 7');
       await page.locator('[data-choice="2"]').click();
       await page.getByText('おおい', { exact: false }).first().waitFor();
@@ -302,9 +302,14 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await page.evaluate(() => localStorage.setItem('block81:/block81/:correct', '42'));
         assert.equal(await page.locator('.score').count(), 0);
         const home = page.locator('.home');
-        assert.equal(await home.locator('.equation').textContent(), '3 × ? = 12');
+        assert.equal(await home.locator('.equation').textContent(), '2 × ? = 6');
         assert.deepEqual(await home.locator('.brand-blocks .column').evaluateAll(columns =>
-          columns.map(column => column.querySelectorAll('.tile').length)), [3, 3, 3, 3]);
+          columns.map(column => column.querySelectorAll('.tile').length)), [2, 2, 2]);
+        assert.deepEqual(await home.locator('.brand-blocks .column').evaluateAll(columns =>
+          columns.map(column => getComputedStyle(column).getPropertyValue('--mid').trim())),
+        ['#2bacf4', '#2bacf4', '#ffbb4a']);
+        assert.equal(await home.getByRole('heading', { name: 'どの だんで あそぶ？' }).count(), 1);
+        const random = home.getByRole('button', { name: 'ランダム', exact: true });
         const stages = home.locator('[data-stage]');
         assert.deepEqual(await stages.allTextContents(), Array.from({ length: 9 }, (_, index) => String(index + 1)));
         assert.deepEqual(await stages.evaluateAll(buttons => buttons.map(button =>
@@ -314,11 +319,21 @@ test('the board, retry, progression, offline play and preview isolation work in 
           new Set(buttons.map(button => getComputedStyle(button.querySelector('.column')).backgroundImage)).size), 9);
         assert.equal(await home.locator('.stage-blocks .tile').evaluateAll(tiles =>
           new Set(tiles.map(tile => tile.getBoundingClientRect().width)).size), 1);
-        for (const element of [home.locator('.brand-blocks'), home.locator('.equation'), home.locator('.random-play button'), ...await stages.all()]) {
+        assert.ok((await random.boundingBox()).y > (await stages.last().boundingBox()).y);
+        const logo = home.locator('.logo');
+        const logoBounds = await logo.boundingBox();
+        assert.ok(logoBounds.x + logoBounds.width <= gearBounds.x ||
+          logoBounds.y >= gearBounds.y + gearBounds.height);
+        if (viewport.width !== 568) {
+          const randomBounds = await random.boundingBox();
+          assert.ok(randomBounds.y + randomBounds.height <= viewport.height);
+        }
+        for (const element of [logo, home.locator('.brand-blocks'), home.locator('.equation'), ...await stages.all(), random]) {
           await element.scrollIntoViewIfNeeded();
           const { x, y, width, height } = await element.boundingBox();
           assert.ok(x >= 0 && y >= -1 && x + width <= viewport.width && y + height <= viewport.height + 1);
         }
+        await logo.scrollIntoViewIfNeeded();
         await page.locator('[data-stage="3"]').click();
         const board = page.locator('.board');
         const equation = page.locator('.equation');

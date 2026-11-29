@@ -171,21 +171,18 @@ function renderHome(moveFocus = false) {
         <span aria-hidden="true">ブ</span><span aria-hidden="true">ロ</span><span aria-hidden="true">ッ</span><span aria-hidden="true">ク</span><strong aria-hidden="true">81</strong>
       </h1>
       <div class="brand-example">
-        <p class="equation"><span class="first">3</span> <span>×</span> <span class="unknown">?</span> <span>=</span> <span>12</span></p>
-        <div class="brand-blocks solid" role="img" aria-label="たてに 3 こずつ、よこに 4 れつの ブロック。12 こ">${blocks(3, 4)}</div>
-      </div>
-      <div class="random-play">
-        <button type="button" class="primary" aria-describedby="random-label">あそぶ</button>
-        <p id="random-label">ランダム</p>
+        <p class="equation"><span class="first">2</span> <span>×</span> <span class="unknown">?</span> <span>=</span> <span>6</span></p>
+        <div class="brand-blocks solid" role="img" aria-label="たてに 2 こずつ、よこに 3 れつの ブロック。6 こ">${blocks(2, 3)}</div>
       </div>
       <div class="stage-picker">
-        <h2 id="stage-label">すきな だんで あそぶ</h2>
+        <h2 id="stage-label">どの だんで あそぶ？</h2>
         <div class="stages" role="group" aria-labelledby="stage-label">
           ${factors.map(stage => `<button type="button" data-stage="${stage}" aria-label="${stage} のだん"><strong>${stage}</strong><span class="stage-blocks solid" aria-hidden="true">${blocks(stage, 3)}</span></button>`).join('')}
         </div>
       </div>
+      <button type="button" class="random-play utility">ランダム</button>
     </section>`;
-  app.querySelector<HTMLButtonElement>('.random-play button')!.onclick = () => {
+  app.querySelector<HTMLButtonElement>('.random-play')!.onclick = () => {
     correct = 0;
     renderQuestion();
   };
