@@ -296,30 +296,27 @@ main { position: relative; }
 }
 .stages button {
   display: grid;
-  grid-template-columns: 1ch auto;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(5px, 2vw, 13px);
+  justify-items: center;
+  align-content: center;
+  gap: clamp(3px, .65dvh, 7px);
   padding: clamp(3px, .65dvh, 7px) 2px;
   color: #234c94;
   background: linear-gradient(white, #edf6ff);
   box-shadow: 0 4px 0 #558cc366;
-  font: 900 clamp(1.6rem, 6.5vw, 2.4rem) / 1 ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif;
+  font: 900 clamp(1.5rem, min(8vw, 5.5dvh), 2.4rem) / 1 ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 .stages strong { font-weight: inherit; }
 .stage-blocks {
-  --cell: clamp(8px, min(3vw, 1.3dvh), 13px);
+  --cell: clamp(9px, min(3.8vw, 2.2dvh), 16px);
   --light: color-mix(in srgb, var(--stage-color), white 52%);
   --mid: var(--stage-color);
   --dark: color-mix(in srgb, var(--stage-color), #342554 33%);
   --edge: color-mix(in srgb, var(--stage-color), #342554 28%);
-  display: flex;
-  align-items: end;
-  height: calc(9 * var(--cell));
-  gap: 2px;
+  display: grid;
+  grid-template: repeat(2, var(--cell)) / repeat(5, var(--cell));
+  gap: clamp(2px, .65vw, 4px);
 }
-.stage-blocks .tile + .tile { border-color: #21376255; }
 .stages [data-stage="1"] { --stage-color: #f7659b; }
 .stages [data-stage="2"] { --stage-color: #ff963e; }
 .stages [data-stage="3"] { --stage-color: #ffd13e; }

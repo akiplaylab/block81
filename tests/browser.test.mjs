@@ -313,12 +313,42 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const stages = home.locator('[data-stage]');
         assert.deepEqual(await stages.allTextContents(), Array.from({ length: 9 }, (_, index) => String(index + 1)));
         assert.deepEqual(await stages.evaluateAll(buttons => buttons.map(button =>
-          [...button.querySelectorAll('.column')].map(column => column.children.length))),
-        Array.from({ length: 9 }, (_, index) => Array(3).fill(index + 1)));
+          [...button.querySelectorAll('.stage-blocks > .column')].map(column => column.children.length))),
+        Array.from({ length: 9 }, (_, index) => Array(index + 1).fill(1)));
         assert.equal(await stages.evaluateAll(buttons =>
           new Set(buttons.map(button => getComputedStyle(button.querySelector('.column')).backgroundImage)).size), 9);
-        assert.equal(await home.locator('.stage-blocks .tile').evaluateAll(tiles =>
-          new Set(tiles.map(tile => tile.getBoundingClientRect().width)).size), 1);
+        const layouts = await home.locator('.stage-blocks').evaluateAll(grids => grids.map(grid => {
+          const bounds = grid.getBoundingClientRect();
+          const button = grid.parentElement.getBoundingClientRect();
+          const number = grid.previousElementSibling.getBoundingClientRect();
+          return {
+            width: bounds.width,
+            height: bounds.height,
+            centered: Math.abs(bounds.left + bounds.width / 2 - (button.left + button.width / 2)) < 1 &&
+              Math.abs(number.left + number.width / 2 - (button.left + button.width / 2)) < 1,
+            belowNumber: bounds.top > number.bottom,
+            tiles: [...grid.children].map(tile => {
+              const { x, y, width, height } = tile.getBoundingClientRect();
+              return [x - bounds.x, y - bounds.y, width, height];
+            }),
+          };
+        }));
+        const { width, height, tiles } = layouts[8];
+        const cell = tiles[0][2];
+        const step = tiles[1][0];
+        assert.ok(step > cell);
+        assert.equal(width, 4 * step + cell);
+        assert.equal(height, step + cell);
+        for (const [index, layout] of layouts.entries()) {
+          assert.equal(layout.width, width);
+          assert.equal(layout.height, height);
+          assert.ok(layout.centered && layout.belowNumber);
+          assert.deepEqual(layout.tiles, Array.from({ length: index + 1 }, (_, position) =>
+            [position % 5 * step, Math.floor(position / 5) * step, cell, cell]));
+          const stage = home.getByRole('button', { name: `${index + 1} のだん`, exact: true });
+          const stageBounds = await stage.boundingBox();
+          assert.ok(stageBounds.width >= 44 && stageBounds.height >= 44);
+        }
         assert.ok((await random.boundingBox()).y > (await stages.last().boundingBox()).y);
         const logo = home.locator('.logo');
         const logoBounds = await logo.boundingBox();
