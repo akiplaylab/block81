@@ -7,9 +7,17 @@ const base = import.meta.env.BASE_URL;
 let correct = 0;
 let screen = 0;
 let audio: AudioContext | undefined;
+let answerSound: GainNode | undefined;
+let columnTimbre: PeriodicWave | undefined;
 let correctDurationScale = 1;
+let columnNotes = [60, 62, 64, 65, 67, 69, 71, 72, 74];
 
 if (import.meta.env.MODE === 'pages-test') {
+  const scales: Record<string, number[]> = {
+    major: columnNotes,
+    pentatonic: [60, 62, 64, 67, 69, 72, 74, 76, 79],
+    repeated: Array(9).fill(60),
+  };
   const comparison = document.createElement('details');
   comparison.className = 'preview-comparison';
   comparison.innerHTML = `
@@ -29,11 +37,20 @@ if (import.meta.env.MODE === 'pages-test') {
           <option value=".3">かなり控えめ</option>
         </select>
       </label>
+      <label>効果音
+        <select name="sound">
+          <option value="major">通常（ハ長調）</option>
+          <option value="pentatonic">ペンタトニック</option>
+          <option value="repeated">同じ音</option>
+        </select>
+      </label>
     </div>`;
   const speed = comparison.querySelector<HTMLSelectElement>('[name="speed"]')!;
   const gloss = comparison.querySelector<HTMLSelectElement>('[name="gloss"]')!;
+  const sound = comparison.querySelector<HTMLSelectElement>('[name="sound"]')!;
   speed.onchange = () => { correctDurationScale = Number(speed.value); };
   gloss.onchange = () => { app.style.setProperty('--block-gloss', gloss.value); };
+  sound.onchange = () => { columnNotes = scales[sound.value]; };
   app.before(comparison);
 }
 
@@ -49,6 +66,7 @@ function prepareSound() {
 function playSuccess() {
   if (!audio || audio.state !== 'running') return;
   const context = audio;
+  const output = answerSoundOutput(context);
   const start = context.currentTime;
   [587.33, 739.99, 880].forEach((frequency, index) => {
     const at = start + index * 0.075;
@@ -58,9 +76,47 @@ function playSuccess() {
     volume.gain.setValueAtTime(0, at);
     volume.gain.linearRampToValueAtTime(0.09, at + 0.012);
     volume.gain.linearRampToValueAtTime(0, at + 0.15);
-    tone.connect(volume).connect(context.destination);
+    tone.connect(volume).connect(output);
     tone.start(at);
     tone.stop(at + 0.15);
+  });
+}
+
+function answerSoundOutput(context: AudioContext) {
+  if (!answerSound) {
+    answerSound = context.createGain();
+    answerSound.connect(context.destination);
+  }
+  return answerSound;
+}
+
+function stopAnswerSound() {
+  answerSound?.disconnect();
+  answerSound = undefined;
+}
+
+function playColumns(notes: number[], delays: number[]) {
+  if (!audio || audio.state !== 'running') return;
+  const context = audio;
+  const output = answerSoundOutput(context);
+  const timbre = columnTimbre ??= context.createPeriodicWave(
+    new Float32Array(6), Float32Array.of(0, 1, .26, .14, .07, .04)
+  );
+  const start = context.currentTime;
+  delays.forEach((delay, index) => {
+    const at = start + delay / 1000;
+    const frequency = 440 * 2 ** ((notes[index] - 69) / 12);
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    tone.setPeriodicWave(timbre);
+    tone.frequency.value = frequency;
+    volume.gain.setValueAtTime(0, at);
+    volume.gain.linearRampToValueAtTime(.048, at + .006);
+    volume.gain.exponentialRampToValueAtTime(.012, at + .055);
+    volume.gain.exponentialRampToValueAtTime(.0002, at + .23);
+    tone.connect(volume).connect(output);
+    tone.start(at);
+    tone.stop(at + .24);
   });
 }
 
@@ -71,6 +127,7 @@ function blocks(rows: number, columns: number) {
 }
 
 function renderHome(moveFocus = false) {
+  stopAnswerSound();
   screen++;
   document.body.classList.remove('playing');
   app.innerHTML = `
@@ -96,6 +153,7 @@ function renderHome(moveFocus = false) {
 }
 
 function renderQuestion(stage: Factor) {
+  stopAnswerSound();
   const currentScreen = ++screen;
   document.body.classList.add('playing');
   const question = makeQuestion(stage);
@@ -152,6 +210,7 @@ function renderQuestion(stage: Factor) {
     const choice = Number(button.dataset.choice) as Factor;
     const result = compareAnswer(choice, answer);
     const durationScale = result === 'correct' ? correctDurationScale : 1;
+    const notes = columnNotes;
     attempts.push({ selected: choice, correct: result === 'correct' });
     const overflowColumns = Math.max(0, choice - answer);
     const source = button.querySelector<HTMLElement>('.choice-blocks')!;
@@ -202,19 +261,22 @@ function renderQuestion(stage: Factor) {
       app.querySelector('.score strong')!.textContent = String(correct);
       if (!reduced.matches) {
         const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
-        await Promise.all([...placed.children].map((column, index) => {
+        const delays = Array.from({ length: answer }, (_, index) => index * interval * durationScale);
+        const coloring = [...placed.children].map((column, index) => {
           const color = document.createElement('span');
           color.className = 'column-color';
           color.style.backgroundSize = `${answer * 100}% 100%`;
           color.style.backgroundPositionX = answer === 1 ? '0%' : `${index * 100 / (answer - 1)}%`;
           column.prepend(color);
           return color.animate([{ opacity: 0 }, { opacity: 1 }], {
-            delay: index * interval * durationScale,
+            delay: delays[index],
             duration: 100 * durationScale,
             easing: 'ease-out',
             fill: 'backwards',
           }).finished;
-        }));
+        });
+        playColumns(notes, delays);
+        await Promise.all(coloring);
         if (currentScreen !== screen) return;
       }
       if (answer > 1 && !reduced.matches) {

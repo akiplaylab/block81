@@ -136,19 +136,23 @@ header {
   position: absolute;
   top: calc(var(--control) + 8px);
   right: 0;
-  display: flex;
-  gap: .6rem;
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1fr) minmax(0, 1.2fr);
+  width: min(25rem, calc(100vw - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right))));
+  gap: .35rem;
   padding: .25rem .5rem;
   border-radius: .75rem;
   background: #f5fbff;
   white-space: nowrap;
 }
 .preview-presets select {
+  display: block;
+  width: 100%;
   min-height: 36px;
-  font: inherit;
+  font: 600 clamp(.75rem, 3.5vw, .875rem) system-ui, sans-serif;
 }
 .preview-comparison[open] + main :is(.home, .game) {
-  padding-top: calc(max(10px, env(safe-area-inset-top)) + var(--control) + 56px);
+  padding-top: calc(max(10px, env(safe-area-inset-top)) + var(--control) + 70px);
 }
 
 .primary {

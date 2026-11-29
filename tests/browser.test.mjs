@@ -397,10 +397,22 @@ test('the board, retry, progression, offline play and preview isolation work in 
     try {
       await page.addInitScript(() => {
         const animate = Element.prototype.animate;
+        const start = OscillatorNode.prototype.start;
+        const disconnect = GainNode.prototype.disconnect;
         window.animationTimings = [];
+        window.notes = [];
+        window.disconnectedAudio = 0;
         Element.prototype.animate = function (frames, options) {
           window.animationTimings.push([this.classList[0], options.duration, options.delay ?? 0]);
           return animate.call(this, frames, options);
+        };
+        OscillatorNode.prototype.start = function (at) {
+          window.notes.push({ type: this.type, frequency: this.frequency.value, at });
+          return start.call(this, at);
+        };
+        GainNode.prototype.disconnect = function () {
+          window.disconnectedAudio++;
+          return disconnect.call(this);
         };
       });
       await page.goto(origin + productionPath);
@@ -409,25 +421,29 @@ test('the board, retry, progression, offline play and preview isolation work in 
       const toggle = page.getByText('演出比較');
       const speed = page.getByLabel('速度');
       const gloss = page.getByLabel('光沢');
+      const sound = page.getByLabel('効果音');
       const opacity = selector => page.locator(selector).first().evaluate(column =>
         Number(getComputedStyle(column, '::before').opacity));
       const takeTimings = () => page.evaluate(() => window.animationTimings.splice(0));
+      const takeNotes = () => page.evaluate(() => window.notes.splice(0));
       await toggle.click();
       assert.equal(await speed.inputValue(), '1');
       assert.equal(await gloss.inputValue(), '1');
+      assert.equal(await sound.inputValue(), 'major');
       assert.equal(await opacity('.brand-blocks .column'), 1);
       await gloss.selectOption('.6');
       assert.equal(await opacity('.brand-blocks .column'), .6);
 
-      for (const [answer, preset, scale, viewport] of [
-        [1, '1', 1, { width: 320, height: 568 }],
-        [2, '.85', .85, { width: 568, height: 320 }],
-        [5, '.7', .7, { width: 768, height: 1024 }],
-        [9, '.7', .7, { width: 1366, height: 768 }],
+      for (const [answer, preset, scale, soundPreset, pitches, viewport] of [
+        [1, '1', 1, 'major', [60], { width: 320, height: 568 }],
+        [2, '.85', .85, 'major', [60, 62], { width: 568, height: 320 }],
+        [5, '.7', .7, 'pentatonic', [60, 62, 64, 67, 69], { width: 768, height: 1024 }],
+        [9, '.7', .7, 'repeated', Array(9).fill(60), { width: 1366, height: 768 }],
       ]) {
         await page.setViewportSize(viewport);
         await page.evaluate(answer => { Math.random = () => (answer - .5) / 9; }, answer);
         await speed.selectOption(preset);
+        await sound.selectOption(soundPreset);
         await page.locator('[data-stage="3"]').click();
         const panel = await page.locator('.preview-presets').boundingBox();
         for (const selector of ['.board', '.choices', '.test-banner']) {
@@ -439,12 +455,14 @@ test('the board, retry, progression, offline play and preview isolation work in 
           await page.locator('.choice').first().click();
           await page.locator('.placed').waitFor({ state: 'detached' });
           assert.deepEqual(await takeTimings(), [['placed', 330, 0], ['placed', 950, 0], ['placed', 330, 0]]);
+          assert.deepEqual(await takeNotes(), []);
         }
         await page.locator(`[data-choice="${answer}"]`).click();
         assert.equal(await opacity('.correct-placement .column'), answer === 1 ? .6 : .3);
         await gloss.selectOption('.3');
         assert.equal(await opacity('.correct-placement .column'), .3);
         await speed.selectOption(preset === '1' ? '.7' : '1');
+        await sound.selectOption(soundPreset === 'major' ? 'repeated' : 'major');
         await page.locator('.result').waitFor();
         const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
         assert.deepEqual(await takeTimings(), [
@@ -453,13 +471,35 @@ test('the board, retry, progression, offline play and preview isolation work in 
           ...(answer > 1 ? [['placed', 180 * scale, 0]] : []),
           ['rainbow-block', 350 * scale, 0],
         ]);
+        const notes = await takeNotes();
+        const columnNotes = notes.filter(note => note.type === 'custom');
+        assert.deepEqual(columnNotes.map(note => Math.round(69 + 12 * Math.log2(note.frequency / 440))), pitches);
+        columnNotes.forEach((note, index) =>
+          assert.ok(Math.abs((note.at - columnNotes[0].at) * 1000 - index * interval * scale) < .1));
+        assert.deepEqual(notes.filter(note => note.type === 'sine').map(note => Math.round(note.frequency)), [587, 740, 880]);
         await page.locator('.home-button').click();
       }
       await toggle.click();
       assert.equal(await speed.isVisible(), false);
+      await page.waitForFunction(() => navigator.serviceWorker.controller);
+      await page.context().setOffline(true);
       await page.reload();
       assert.equal(await speed.inputValue(), '1');
       assert.equal(await gloss.inputValue(), '1');
+      assert.equal(await sound.inputValue(), 'major');
+      await page.evaluate(() => { Math.random = () => 8.5 / 9; });
+      await page.locator('[data-stage="3"]').click();
+      await page.locator('[data-choice="9"]').click();
+      await page.waitForFunction(() => window.notes.length === 9);
+      assert.deepEqual((await takeNotes()).map(note => Math.round(69 + 12 * Math.log2(note.frequency / 440))),
+        [60, 62, 64, 65, 67, 69, 71, 72, 74]);
+      await page.locator('.home-button').click();
+      assert.equal(await page.evaluate(() => window.disconnectedAudio), 1);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.locator('[data-stage="3"]').click();
+      await page.locator('[data-choice="9"]').click();
+      await page.locator('.result').waitFor();
+      assert.deepEqual((await takeNotes()).map(note => note.type), ['sine', 'sine', 'sine']);
     } finally {
       await page.close();
     }
