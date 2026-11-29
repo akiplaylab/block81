@@ -62,7 +62,18 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await page.goto(origin + productionPath);
         await page.evaluate(() => localStorage.setItem('block81:/block81/:correct', '42'));
         assert.equal(await page.locator('.score').count(), 0);
-        assert.equal(await page.locator('[data-stage]').count(), 9);
+        const home = page.locator('.home');
+        assert.equal(await home.locator('.equation').textContent(), '3 × ? = 12');
+        assert.deepEqual(await home.locator('.brand-blocks .column').evaluateAll(columns =>
+          columns.map(column => column.querySelectorAll('.tile').length)), [3, 3, 3, 3]);
+        const stages = home.locator('[data-stage]');
+        assert.deepEqual(await stages.allTextContents(), Array.from({ length: 9 }, (_, index) => `${index + 1} × ?`));
+        assert.equal(await stages.evaluateAll(buttons =>
+          new Set(buttons.map(button => getComputedStyle(button).backgroundColor)).size), 9);
+        for (const element of [home.locator('.brand-blocks'), home.locator('.equation'), ...await stages.all()]) {
+          const { x, y, width, height } = await element.boundingBox();
+          assert.ok(x >= 0 && y >= 0 && x + width <= viewport.width && y + height <= viewport.height);
+        }
         await page.locator('[data-stage="3"]').click();
         const board = page.locator('.board');
         const equation = page.locator('.equation');
