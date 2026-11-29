@@ -154,6 +154,13 @@ header {
 .preview-comparison[open] + main :is(.home, .game) {
   padding-top: calc(max(10px, env(safe-area-inset-top)) + var(--control) + 70px);
 }
+.preview-audio-check .preview-presets button {
+  grid-column: 1 / -1;
+  min-height: 44px;
+}
+.preview-audio-check[open] + main :is(.home, .game) {
+  padding-top: calc(max(10px, env(safe-area-inset-top)) + var(--control) + 120px);
+}
 
 .primary {
   padding: .1em 1.25em;

@@ -508,6 +508,121 @@ test('the board, retry, progression, offline play and preview isolation work in 
     }
   });
 
+  await t.test('real-time audio reaches the answer gain before the device output', async t => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    try {
+      await page.addInitScript(() => {
+        const Audio = window.AudioContext;
+        const connect = GainNode.prototype.connect;
+        const start = OscillatorNode.prototype.start;
+        window.starts = [];
+        window.frames = [];
+        window.states = [];
+        window.resumes = [];
+        window.AudioContext = class extends Audio {
+          constructor() {
+            super();
+            window.realtime = this;
+            window.states.push(this.state);
+            this.addEventListener('statechange', () => window.states.push(this.state));
+            const processor = URL.createObjectURL(new Blob([`
+              registerProcessor('capture', class extends AudioWorkletProcessor {
+                process(inputs) {
+                  const samples = inputs[0]?.[0];
+                  if (samples) this.port.postMessage({ time: currentTime, samples });
+                  return true;
+                }
+              });
+            `], { type: 'text/javascript' }));
+            window.capture = this.audioWorklet.addModule(processor).then(() => {
+              URL.revokeObjectURL(processor);
+              const capture = new AudioWorkletNode(this, 'capture');
+              capture.port.onmessage = ({ data }) => window.frames.push(data);
+              capture.connect(this.createMediaStreamDestination());
+              return capture;
+            });
+          }
+          async resume() {
+            const before = this.state;
+            await super.resume();
+            window.resumes.push({ before, after: this.state, at: this.currentTime });
+          }
+        };
+        GainNode.prototype.connect = function (destination) {
+          const connected = connect.call(this, destination);
+          if (destination === window.realtime?.destination) {
+            window.capture.then(capture => connect.call(this, capture));
+          }
+          return connected;
+        };
+        OscillatorNode.prototype.start = function (at) {
+          window.starts.push({ at, now: this.context.currentTime, state: this.context.state, type: this.type });
+          return start.call(this, at);
+        };
+      });
+      const recorded = answer => page.evaluate(answer => {
+        const notes = window.starts.slice(0, answer);
+        const sampleRate = window.realtime.sampleRate;
+        const attacks = notes.map(({ at }) => {
+          const samples = window.frames.flatMap(frame => {
+            if (frame.time > at + .018 || frame.time + frame.samples.length / sampleRate < at + .003) return [];
+            return Array.from(frame.samples).filter((_, index) => {
+              const time = frame.time + index / sampleRate;
+              return time >= at + .003 && time <= at + .018;
+            });
+          });
+          return Math.sqrt(samples.reduce((sum, sample) => sum + sample ** 2, 0) / samples.length);
+        });
+        return { notes, attacks, states: window.states, resumes: window.resumes, completion: window.starts.slice(answer) };
+      }, answer);
+      const clearRecording = () => page.evaluate(() => {
+        window.starts.length = 0;
+        window.frames.length = 0;
+      });
+      async function verifyRecording(answer, waveform, completion, label) {
+        await page.waitForFunction(answer => {
+          const note = window.starts[answer - 1];
+          return note && window.frames.at(-1)?.time > note.at + .018;
+        }, answer);
+        const result = await recorded(answer);
+        assert.ok(result.states.includes('running'), JSON.stringify(result));
+        assert.ok(result.resumes.every(resume => resume.after === 'running' && resume.at <= result.notes[0].at));
+        assert.equal(result.notes.length, answer);
+        assert.ok(result.notes.every(note => note.state === 'running' && note.at > note.now && note.type === waveform));
+        assert.ok(result.attacks.every(rms => rms > .015), JSON.stringify(result));
+        assert.deepEqual(result.completion.map(note => note.type), completion);
+        if (label) {
+          const state = result.states.join(' → ');
+          const lead = 1000 * (result.notes[0].at - result.notes[0].now);
+          t.diagnostic(`${label}: ${state}, ${lead.toFixed(1)} ms lead, attack RMS ${result.attacks[0].toFixed(3)}`);
+        }
+      }
+      for (const mode of ['', 'column', 'sine']) {
+        await page.goto(origin + previewPaths[1] + (mode ? `?audio-check=${mode}` : ''));
+        const waveform = mode === 'sine' ? 'sine' : 'custom';
+        for (const answer of mode ? [1] : [1, 2, 3, 9]) {
+          await page.evaluate(answer => { Math.random = () => (answer - .5) / 9; }, answer);
+          await clearRecording();
+          await page.locator('[data-stage="3"]').click();
+          await page.locator(`[data-choice="${answer}"]`).click();
+          await page.locator('.result').waitFor();
+          await verifyRecording(answer, waveform, mode ? [] : ['sine', 'sine', 'sine'], answer === 1 && (mode || 'regular'));
+          await page.locator('.home-button').click();
+        }
+        const listen = page.getByRole('button', { name: '列音を1音だけ鳴らす' });
+        assert.equal(await listen.count(), mode ? 1 : 0);
+        if (mode) {
+          await clearRecording();
+          await listen.click();
+          await verifyRecording(1, waveform, [], `standalone ${mode}`);
+        }
+      }
+    } finally {
+      await page.close();
+    }
+  });
+
   await t.test('the rendered column sound has an audible attack for every column', async () => {
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);

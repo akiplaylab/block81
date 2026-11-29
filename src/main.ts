@@ -4,6 +4,10 @@ import './style.css';
 
 const app = document.querySelector<HTMLElement>('#app')!;
 const base = import.meta.env.BASE_URL;
+const audioCheck = import.meta.env.MODE === 'pages-test'
+  ? new URLSearchParams(location.search).get('audio-check')
+  : null;
+const isolatedColumnSound = audioCheck === 'column' || audioCheck === 'sine';
 let correct = 0;
 let screen = 0;
 let audio: AudioContext | undefined;
@@ -51,13 +55,32 @@ if (import.meta.env.MODE === 'pages-test') {
   speed.onchange = () => { correctDurationScale = Number(speed.value); };
   gloss.onchange = () => { app.style.setProperty('--block-gloss', gloss.value); };
   sound.onchange = () => { columnNotes = scales[sound.value]; };
+  if (isolatedColumnSound) {
+    comparison.classList.add('preview-audio-check');
+    comparison.open = true;
+    const listen = document.createElement('button');
+    listen.type = 'button';
+    listen.className = 'utility';
+    listen.textContent = '列音を1音だけ鳴らす';
+    listen.onclick = async () => {
+      listen.disabled = true;
+      const currentScreen = screen;
+      await prepareSound();
+      if (currentScreen === screen) {
+        stopAnswerSound();
+        playColumns(columnNotes, [0], audioCheck === 'sine');
+      }
+      listen.disabled = false;
+    };
+    comparison.querySelector('.preview-presets')!.append(listen);
+  }
   app.before(comparison);
 }
 
 function prepareSound() {
   try {
     audio ??= new AudioContext();
-    if (audio.state === 'suspended') void audio.resume().catch(() => undefined);
+    if (audio.state === 'suspended') return audio.resume().catch(() => undefined);
   } catch {
     return;
   }
@@ -95,18 +118,18 @@ function stopAnswerSound() {
   answerSound = undefined;
 }
 
-function playColumns(notes: number[], delays: number[]) {
+function playColumns(notes: number[], delays: number[], sine = false) {
   if (!audio || audio.state !== 'running') return 0;
   const context = audio;
   const output = answerSoundOutput(context);
-  const timbre = columnTimbre ??= context.createPeriodicWave(
+  const timbre = sine ? undefined : columnTimbre ??= context.createPeriodicWave(
     new Float32Array(6), Float32Array.of(0, 1, .26, .14, .07, .04)
   );
   const voices = delays.map((_, index) => {
     const frequency = 440 * 2 ** ((notes[index] - 69) / 12);
     const tone = context.createOscillator();
     const volume = context.createGain();
-    tone.setPeriodicWave(timbre);
+    if (timbre) tone.setPeriodicWave(timbre);
     tone.frequency.value = frequency;
     tone.connect(volume).connect(output);
     return { tone, gain: volume.gain };
@@ -209,7 +232,7 @@ function renderQuestion(stage: Factor) {
   async function select(button: HTMLButtonElement) {
     if (locked) return;
     locked = true;
-    prepareSound();
+    void prepareSound();
     for (const item of buttons) item.setAttribute('aria-disabled', 'true');
 
     const choice = Number(button.dataset.choice) as Factor;
@@ -267,7 +290,7 @@ function renderQuestion(stage: Factor) {
       if (!reduced.matches) {
         const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
         const delays = Array.from({ length: answer }, (_, index) => index * interval * durationScale);
-        const lead = playColumns(notes, delays);
+        const lead = playColumns(notes, delays, audioCheck === 'sine');
         const colorStart = document.timeline.currentTime;
         await Promise.all([...placed.children].map((column, index) => {
           const color = document.createElement('span');
@@ -300,7 +323,7 @@ function renderQuestion(stage: Factor) {
       board.classList.add('completed');
       board.setAttribute('aria-label', `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
       rainbow.hidden = false;
-      playSuccess();
+      if (!isolatedColumnSound) playSuccess();
       if (!reduced.matches) {
         const bounds = rainbow.getBoundingClientRect();
         const startWidth = mergedColumn.width * answer;
