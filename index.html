@@ -29,6 +29,21 @@
       <button id="sound" class="utility sound" type="button" aria-label="おと" aria-pressed="true">
         <span class="speaker" aria-hidden="true"></span><span id="sound-state" aria-hidden="true">オン</span>
       </button>
+      <fieldset class="random-settings">
+        <legend>ランダムで あそぶ だん</legend>
+        <div class="random-stages">
+          <button type="button" class="utility" data-random-stage="1" aria-label="1 のだん" aria-pressed="true">1</button>
+          <button type="button" class="utility" data-random-stage="2" aria-label="2 のだん" aria-pressed="true">2</button>
+          <button type="button" class="utility" data-random-stage="3" aria-label="3 のだん" aria-pressed="true">3</button>
+          <button type="button" class="utility" data-random-stage="4" aria-label="4 のだん" aria-pressed="true">4</button>
+          <button type="button" class="utility" data-random-stage="5" aria-label="5 のだん" aria-pressed="true">5</button>
+          <button type="button" class="utility" data-random-stage="6" aria-label="6 のだん" aria-pressed="true">6</button>
+          <button type="button" class="utility" data-random-stage="7" aria-label="7 のだん" aria-pressed="true">7</button>
+          <button type="button" class="utility" data-random-stage="8" aria-label="8 のだん" aria-pressed="true">8</button>
+          <button type="button" class="utility" data-random-stage="9" aria-label="9 のだん" aria-pressed="true">9</button>
+        </div>
+        <p id="random-empty" role="status" hidden>とじると ぜんぶの だんに もどるよ。</p>
+      </fieldset>
       <form method="dialog"><button id="settings-close" class="utility" type="submit">とじる</button></form>
       <button id="reset-open" type="button">はじめの せっていに もどす</button>
       <p id="offline-ready" class="offline-ready" role="status" hidden>
