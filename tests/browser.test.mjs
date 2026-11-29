@@ -76,6 +76,238 @@ test('the board, retry, progression, offline play and preview isolation work in 
     await page.locator('#settings-close').click();
   }
 
+  await t.test('all answer methods share the completed board at every tested size', async () => {
+    const cases = [
+      { viewport: { width: 320, height: 568 }, stage: 1, answer: 1, reducedMotion: 'no-preference' },
+      { viewport: { width: 568, height: 320 }, stage: 5, answer: 6, reducedMotion: 'no-preference' },
+      { viewport: { width: 768, height: 1024 }, stage: 9, answer: 9, reducedMotion: 'no-preference' },
+      { viewport: { width: 1366, height: 768 }, stage: 5, answer: 6, reducedMotion: 'reduce' },
+    ];
+    for (const { viewport, stage, answer, reducedMotion } of cases) {
+      const context = await browser.newContext({ viewport, reducedMotion, hasTouch: viewport.width < 1000 });
+      try {
+        await context.addInitScript(answer => { Math.random = () => (answer - 0.5) / 9; }, answer);
+        const page = await context.newPage();
+        const area = page.locator('.board-area');
+        const rainbow = page.locator('.rainbow-block');
+        const equation = page.locator('.game .equation');
+        const next = page.locator('.next');
+        const history = () => page.evaluate(stage => JSON.parse(localStorage.getItem(`block81.multiplication.stage${stage}.history`) ?? '[]'), stage);
+        const changeMethod = async method => {
+          await page.locator('#settings-open').click();
+          await page.locator(`[name="answer-method"][value="${method}"]`).check();
+          await page.locator('#settings-close').click();
+        };
+        const product = answer * stage;
+        let blockCompletion;
+        await page.goto(origin + productionPath);
+        await page.locator(`[data-stage="${stage}"]`).click();
+
+        for (const [index, method] of ['blocks', 'choices', 'input'].entries()) {
+          if (index) await next.click();
+          assert.equal(await area.isVisible(), method === 'blocks');
+          assert.equal(await rainbow.isVisible(), false);
+          let submitCorrect;
+          if (method === 'input') {
+            const wrong = answer === 9 ? 1 : 9;
+            const digit = value => page.locator('.keypad').getByRole('button', { name: String(value), exact: true });
+            if (viewport.width < 1000) await digit(wrong).tap();
+            else await digit(wrong).click();
+            submitCorrect = viewport.width === 568 ? () => digit(answer).tap() : () => page.keyboard.press(String(answer));
+          } else {
+            await page.locator(`.choice:not([data-choice="${answer}"])`).first().click();
+            submitCorrect = () => page.locator(`.choice[data-choice="${answer}"]`).click();
+          }
+          await page.locator('.feedback [role="status"]').filter({ hasText: /ちょっと/ }).waitFor();
+          assert.equal(await area.isVisible(), method === 'blocks');
+          assert.equal(await rainbow.isVisible(), false);
+          assert.equal(await equation.locator('.unknown').textContent(), '?');
+          await page.evaluate(() => {
+            window.celebration = undefined;
+            document.addEventListener('animationstart', function capture(event) {
+              if (event.animationName !== 'completion-pop') return;
+              document.removeEventListener('animationstart', capture);
+              const block = event.target;
+              const pop = block.getAnimations()[0];
+              const stars = [...document.querySelectorAll('.completion-burst > span')];
+              const bursts = stars.flatMap(star => star.getAnimations());
+              const { duration, easing, fill } = pop.effect.getTiming();
+              window.celebration = {
+                duration, easing, fill,
+                popEasing: getComputedStyle(block).animationTimingFunction,
+                burstEasing: getComputedStyle(stars[0]).animationTimingFunction,
+                frames: pop.effect.getKeyframes().map(({ offset, transform }) => [offset, transform]),
+                stars: stars.length,
+                synchronized: bursts.every(burst => burst.startTime === pop.startTime),
+                burstTiming: [...new Set(bursts.map(burst => {
+                  const { duration, easing, fill } = burst.effect.getTiming();
+                  return `${duration} ${easing} ${fill}`;
+                }))],
+                nextVisible: !document.querySelector('.next').hidden,
+                resultVisible: !document.querySelector('.result').hidden,
+              };
+            }, { signal: AbortSignal.timeout(5000) });
+          });
+          await submitCorrect();
+          await next.waitFor();
+          if (reducedMotion === 'reduce') {
+            assert.equal(await rainbow.evaluate(block => block.getAnimations().length), 0);
+            assert.equal(await page.locator('.completion-burst').count(), 0);
+          } else {
+            const celebration = await page.waitForFunction(() => window.celebration).then(handle => handle.jsonValue());
+            assert.deepEqual(celebration, {
+              duration: 350, easing: 'linear', fill: 'both',
+              popEasing: 'ease-out', burstEasing: 'ease-out',
+              frames: [[0, 'scale(1)'], [.39, 'scale(1.1)'], [.68, 'scale(0.97)'], [1, 'scale(1)']],
+              stars: 12, synchronized: true, burstTiming: ['670 linear both'],
+              nextVisible: true, resultVisible: true,
+            });
+          }
+          await page.locator('.board.completed .rainbow-block').waitFor();
+          assert.equal(await area.isVisible(), true);
+          assert.equal(await rainbow.textContent(), String(product));
+          assert.equal(await page.locator('.board').getAttribute('aria-label'), `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
+          assert.match(await equation.textContent(), new RegExp(`${stage} × ${answer} = ${product}`));
+          assert.equal(await page.getByText('できた！').isVisible(), true);
+          assert.equal(await page.locator('.choices').isVisible(), false);
+          assert.equal(await page.locator('.keypad').isVisible(), false);
+          assert.equal(await page.locator('.placed').count(), 0);
+          assert.equal(await page.locator('.score strong').textContent(), String(index + 1));
+          assert.equal((await history()).length, index + 1);
+          assert.equal((await history()).at(-1).attemptCount, 2);
+          const { width, height } = await rainbow.evaluate(block => ({ width: block.offsetWidth, height: block.offsetHeight }));
+          if (index === 0) blockCompletion = { width, height };
+          else assert.deepEqual({ width, height }, blockCompletion);
+          const pop = await rainbow.evaluateHandle(block => block.getAnimations()[0]);
+          await changeMethod(['choices', 'input', 'blocks'][index]);
+          assert.equal(await rainbow.evaluate((block, original) => block.getAnimations()[0] === original, pop), true);
+          await pop.dispose();
+          assert.equal(await rainbow.isVisible(), true);
+          assert.equal(await next.isVisible(), true);
+        }
+
+        if (reducedMotion === 'no-preference') {
+          await changeMethod('choices');
+          await next.click();
+          await page.evaluate(answer => {
+            document.querySelector(`.choice[data-choice="${answer}"]`).click();
+            document.querySelector('.home-button').click();
+          }, answer);
+          await page.locator(`[data-stage="${stage}"]`).click();
+          for (const [index, selector] of ['.next', '.home-button'].entries()) {
+            await page.evaluate(selector => {
+              window.transition = undefined;
+              document.addEventListener('animationstart', function navigate(event) {
+                if (event.animationName !== 'completion-pop') return;
+                document.removeEventListener('animationstart', navigate);
+                const burst = document.querySelector('.completion-burst');
+                const score = document.querySelector('.score strong').textContent;
+                document.querySelector(selector).click();
+                window.transition = { score, cleanedUp: !burst.isConnected };
+              });
+            }, selector);
+            await page.locator(`.choice[data-choice="${answer}"]`).click();
+            const transition = await page.waitForFunction(() => window.transition).then(handle => handle.jsonValue());
+            assert.deepEqual(transition, { score: String(index + 1), cleanedUp: true });
+            assert.equal((await history()).length, 4 + index);
+          }
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  await t.test('answer methods preserve the round and history, including offline play', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    try {
+      await context.addInitScript(() => { Math.random = () => 0; });
+      const page = await context.newPage();
+      const equation = page.locator('.game .equation');
+      const next = page.locator('.next');
+      const board = page.locator('.board');
+      const digits = page.locator('.keypad');
+      const setting = method => page.locator(`[name="answer-method"][value="${method}"]`);
+      const history = () => page.evaluate(() => JSON.parse(localStorage.getItem('block81.multiplication.stage3.history')));
+      const changeMethod = async method => {
+        await page.locator('#settings-open').click();
+        await setting(method).check();
+        await page.locator('#settings-close').click();
+      };
+
+      await page.goto(origin + productionPath);
+      await waitForReady(page);
+      await page.locator('[data-stage="3"]').click();
+      const question = await equation.textContent();
+      await board.waitFor();
+      await page.locator('.choice[data-choice="2"]').click();
+      await changeMethod('choices');
+      await board.waitFor({ state: 'hidden' });
+      assert.equal(await equation.textContent(), question);
+      await page.getByRole('button', { name: '3', exact: true }).click();
+      await page.getByRole('status').filter({ hasText: 'ちょっと おおいね' }).waitFor();
+      await changeMethod('input');
+      await digits.waitFor();
+      assert.equal(await equation.textContent(), question);
+      await digits.getByRole('button', { name: '9' }).tap();
+      await page.getByRole('status').filter({ hasText: 'ちょっと おおいね' }).waitFor();
+      await page.keyboard.press('1');
+      await changeMethod('blocks');
+      await next.waitFor();
+      assert.equal(await page.locator('.game').getAttribute('data-method'), 'blocks');
+      assert.equal(await page.locator('.score strong').textContent(), '1');
+      assert.deepEqual((await history())[0].attempts, [
+        { selected: 2, correct: false },
+        { selected: 3, correct: false },
+        { selected: 9, correct: false },
+        { selected: 1, correct: true },
+      ]);
+      await changeMethod('choices');
+      await next.click();
+      await page.locator('.choice[data-choice="1"]').click();
+      await next.waitFor();
+      assert.equal((await history()).length, 2);
+
+      const preview = await context.newPage();
+      await preview.goto(origin + previewPaths[0]);
+      await preview.locator('#settings-open').click();
+      assert.equal(await preview.locator('[name="answer-method"][value="blocks"]').isChecked(), true);
+
+      await context.setOffline(true);
+      await page.reload();
+      await page.locator('[data-stage="3"]').click();
+      await page.getByRole('button', { name: '1', exact: true }).click();
+      await next.waitFor();
+      assert.equal((await history()).length, 3);
+      await page.locator('.home-button').click();
+      await page.locator('#settings-open').click();
+      await page.locator('#reset-open').click();
+      await page.locator('#reset-confirm').click();
+      assert.equal(await setting('blocks').isChecked(), true);
+      assert.equal((await history()).length, 3);
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('block81.settings')).answerMethod), 'blocks');
+      await page.locator('#settings-close').click();
+      await changeMethod('input');
+      await page.locator('[data-stage="3"]').click();
+      for (const viewport of [
+        { width: 320, height: 568 },
+        { width: 568, height: 320 },
+        { width: 768, height: 1024 },
+        { width: 1366, height: 768 },
+      ]) {
+        await page.setViewportSize(viewport);
+        const bounds = await digits.boundingBox();
+        assert.ok(bounds.x >= 0 && bounds.y >= 0 &&
+          bounds.x + bounds.width <= viewport.width && bounds.y + bounds.height <= viewport.height);
+      }
+      await page.keyboard.press('Shift+Numpad1');
+      await next.waitFor();
+      assert.equal((await history()).length, 4);
+    } finally {
+      await context.close();
+    }
+  });
+
   await t.test('touch zoom and native menus are suppressed only during play', async () => {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
@@ -180,7 +412,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
       }
 
       await page.locator('#settings-open').click();
-      assert.equal(await page.getByRole('radio').count(), 0);
+      assert.equal(await page.getByRole('radio').count(), 3);
+      assert.equal(await page.getByRole('radio', { name: 'ブロックつき' }).isChecked(), true);
       await page.locator('#settings-close').click();
       for (let stage = 1; stage <= 9; stage++) {
         await page.locator(`[data-stage="${stage}"]`).click();
@@ -491,7 +724,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
           assert.equal(await rainbow.textContent(), String(stage * answer));
           assert.equal(await board.locator('.placed').count(), 0);
           assert.equal(await page.locator('.choices').isVisible(), false);
-          assert.ok(await rainbow.evaluate((block, { stage, answer }) => {
+          assert.ok(await rainbow.evaluate(async (block, { stage, answer }) => {
+            await Promise.all(block.getAnimations().map(animation => animation.finished));
             const bounds = block.getBoundingClientRect();
             const number = block.firstElementChild.getBoundingClientRect();
             const style = getComputedStyle(block);
@@ -750,7 +984,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
               };
             }).then(handle => handle.jsonValue());
             assert.ok(coloring.gap > 0);
-            assert.equal(coloring.moving, false);
+            assert.equal(coloring.moving, answer === 1);
             const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
             const lead = coloring.colors[0].delay;
             assert.ok(lead === 0 || lead === 32);
@@ -891,7 +1125,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.evaluate(() => localStorage.setItem('block81.settings', JSON.stringify({ sound: true, speed: 'normal' })));
       await page.reload();
       await gear.click();
-      assert.equal(await dialog.getByRole('radio').count(), 0);
+      assert.equal(await dialog.getByRole('radio').count(), 3);
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
       await close();
       assert.equal(await gear.evaluate(button => button === document.activeElement), true);
@@ -902,7 +1136,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       assert.equal(await reset.count(), 0);
       await sound.click();
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('block81.settings'))), {
-        sound: false, randomStages: [2, 5],
+        sound: false, randomStages: [2, 5], answerMethod: 'blocks',
       });
       await next.waitFor();
       assert.equal(await dialog.evaluate(d => d.contains(document.activeElement)), true);
@@ -912,7 +1146,6 @@ test('the board, retry, progression, offline play and preview isolation work in 
         ['number-flyer', 175, 0],
         ...Array.from({ length: 9 }, (_, index) => ['column-color', 70, 32 + index * 31.5]),
         ['placed', 126, 0],
-        ['rainbow-block', 245, 0],
       ];
       assert.deepEqual(await readTimings(), expected);
       const readAudio = () => page.evaluate(() => window.audioEvents.splice(0));
@@ -1080,9 +1313,9 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.deepEqual(await takeTimings(), [
           ['placed', 231, 0],
           ['number-flyer', 175, 0],
+          ...(answer === 1 ? [['placed', 102, 0]] : []),
           ...Array.from({ length: answer }, (_, index) => ['column-color', 70, 32 + index * interval]),
           ...(answer > 1 ? [['placed', 126, 0]] : []),
-          ['rainbow-block', 245, 0],
         ]);
         const notes = await takeNotes();
         const columnNotes = notes.filter(note => note.type === 'custom');
