@@ -254,6 +254,7 @@ header {
   box-shadow: 0 0 0 2px #a975e0, inset 0 0 0 var(--frame-width) #fff, inset 0 3px 0 #ffffff91, 0 0 16px #ffd769;
 }
 .rainbow-block.popping { animation: completion-pop 350ms ease-out both; }
+.equation.celebrate { animation: completion-pop 370ms ease-out both; }
 @keyframes completion-pop {
   0%, 100% { transform: scale(1); }
   39% { transform: scale(1.10); }
@@ -560,7 +561,7 @@ body:has(#random-editor[open]) .random-card {
   to { transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(65deg) scale(.55); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rainbow-block.popping { animation: none; }
+  .rainbow-block.popping, .equation.celebrate { animation: none; }
   .completion-burst { visibility: hidden; }
 }
 .reward {
@@ -715,6 +716,10 @@ body:has(#random-editor[open]) .random-card {
   .choices, .keypad { grid-area: choices; }
   .feedback { grid-area: feedback; }
   .game:has(.next:not([hidden])) { grid-template-areas: "equation board" "next board"; }
+  .game:has(.board-area[hidden] + .result:not([hidden])) {
+    grid-template-areas: "equation" "board" "next";
+    grid-template-columns: minmax(0, 1fr);
+  }
   .next { grid-area: next; }
   .game:is([data-method="choices"], [data-method="input"]):has(.next[hidden]) {
     grid-template-areas: "equation choices" "feedback choices";

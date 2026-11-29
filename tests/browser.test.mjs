@@ -76,12 +76,12 @@ test('the board, retry, progression, offline play and preview isolation work in 
     await page.locator('#settings-close').click();
   }
 
-  await t.test('all answer methods share the completed board at every tested size', async () => {
+  await t.test('each answer method celebrates its own target at every tested size', async () => {
     const cases = [
       { viewport: { width: 320, height: 568 }, stage: 2, answer: 3, reducedMotion: 'no-preference' },
       { viewport: { width: 568, height: 320 }, stage: 5, answer: 6, reducedMotion: 'no-preference' },
       { viewport: { width: 768, height: 1024 }, stage: 9, answer: 9, reducedMotion: 'no-preference' },
-      { viewport: { width: 1366, height: 768 }, stage: 5, answer: 6, reducedMotion: 'no-preference' },
+      { viewport: { width: 1366, height: 768 }, stage: 1, answer: 1, reducedMotion: 'no-preference' },
       { viewport: { width: 1366, height: 768 }, stage: 5, answer: 6, reducedMotion: 'reduce' },
     ];
     for (const { viewport, stage, answer, reducedMotion } of cases) {
@@ -111,12 +111,13 @@ test('the board, retry, progression, offline play and preview isolation work in 
           await page.locator('#settings-close').click();
         };
         const product = answer * stage;
-        let blockCompletion;
         await page.goto(origin + productionPath);
         await page.locator(`[data-stage="${stage}"]`).click();
 
         for (const [index, method] of ['blocks', 'choices', 'input'].entries()) {
           if (index) await next.click();
+          assert.equal(await page.locator('.equation.celebrate, .completion-burst').count(), 0);
+          const showBlocks = method === 'blocks';
           assert.equal(await area.isVisible(), method === 'blocks');
           assert.equal(await rainbow.isVisible(), false);
           let submitCorrect;
@@ -139,14 +140,15 @@ test('the board, retry, progression, offline play and preview isolation work in 
             document.addEventListener('animationstart', function capture(event) {
               if (event.animationName !== 'completion-pop') return;
               document.removeEventListener('animationstart', capture);
-              const block = event.target;
-              const pop = block.getAnimations()[0];
+              const target = event.target;
+              const pop = target.getAnimations()[0];
               const stars = [...document.querySelectorAll('.completion-burst > span')];
               const bursts = stars.flatMap(star => star.getAnimations());
               const { duration, easing, fill } = pop.effect.getTiming();
               window.celebration = {
                 duration, easing, fill,
-                popEasing: getComputedStyle(block).animationTimingFunction,
+                target: target.classList.contains('equation') ? 'equation' : 'rainbow',
+                popEasing: getComputedStyle(target).animationTimingFunction,
                 burstEasing: getComputedStyle(stars[0]).animationTimingFunction,
                 frames: pop.effect.getKeyframes().map(({ offset, transform }) => [offset, transform]),
                 stars: stars.length,
@@ -166,21 +168,35 @@ test('the board, retry, progression, offline play and preview isolation work in 
             reducedMotion === 'reduce' ? [] : [method === 'blocks' ? 'blocks' : 'number']);
           if (reducedMotion === 'reduce') {
             assert.equal(await rainbow.evaluate(block => block.getAnimations().length), 0);
+            assert.equal(await equation.evaluate(node => node.getAnimations().length), 0);
             assert.equal(await page.locator('.completion-burst').count(), 0);
           } else {
             const celebration = await page.waitForFunction(() => window.celebration).then(handle => handle.jsonValue());
             assert.deepEqual(celebration, {
-              duration: 350, easing: 'linear', fill: 'both',
+              duration: showBlocks ? 350 : 370, easing: 'linear', fill: 'both',
+              target: showBlocks ? 'rainbow' : 'equation',
               popEasing: 'ease-out', burstEasing: 'ease-out',
               frames: [[0, 'scale(1)'], [.39, 'scale(1.1)'], [.68, 'scale(0.97)'], [1, 'scale(1)']],
               stars: 12, synchronized: true, burstTiming: ['670 linear both'],
               nextVisible: true, resultVisible: true,
             });
           }
-          await page.locator('.board.completed .rainbow-block').waitFor();
-          assert.equal(await area.isVisible(), true);
-          assert.equal(await rainbow.textContent(), String(product));
-          assert.equal(await page.locator('.board').getAttribute('aria-label'), `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
+          assert.equal(await area.isVisible(), showBlocks);
+          assert.equal(await rainbow.isVisible(), showBlocks);
+          if (showBlocks) {
+            assert.equal(await rainbow.textContent(), String(product));
+            assert.equal(await page.locator('.board.completed').getAttribute('aria-label'), `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
+          } else {
+            const layout = await page.locator('.game').evaluate(game => {
+              const items = [...game.querySelectorAll('.equation, .result, .next')];
+              const bounds = items.map(item => item.getBoundingClientRect());
+              return bounds.every(({ left, top, right, bottom, x, width }, index) =>
+                left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight &&
+                Math.abs(x + width / 2 - innerWidth / 2) < 2 &&
+                (index === 0 || bounds[index - 1].bottom <= top));
+            });
+            assert.ok(layout, 'the equation, result and next button fit in a centered column');
+          }
           assert.match(await equation.textContent(), new RegExp(`${stage} × ${answer} = ${product}`));
           assert.equal(await page.getByText('できた！').isVisible(), true);
           assert.equal(await page.locator('.choices').isVisible(), false);
@@ -189,14 +205,13 @@ test('the board, retry, progression, offline play and preview isolation work in 
           assert.equal(await page.locator('.score strong').textContent(), String(index + 1));
           assert.equal((await history()).length, index + 1);
           assert.equal((await history()).at(-1).attemptCount, 2);
-          const { width, height } = await rainbow.evaluate(block => ({ width: block.offsetWidth, height: block.offsetHeight }));
-          if (index === 0) blockCompletion = { width, height };
-          else assert.deepEqual({ width, height }, blockCompletion);
-          const pop = await rainbow.evaluateHandle(block => block.getAnimations()[0]);
+          const target = showBlocks ? rainbow : equation;
+          const pop = await target.evaluateHandle(node => node.getAnimations()[0]);
           await changeMethod(['choices', 'input', 'blocks'][index]);
-          assert.equal(await rainbow.evaluate((block, original) => block.getAnimations()[0] === original, pop), true);
+          assert.equal(await page.locator('.game').getAttribute('data-method'), method);
+          assert.equal(await target.evaluate((node, original) => node.getAnimations()[0] === original, pop), true);
           await pop.dispose();
-          assert.equal(await rainbow.isVisible(), true);
+          assert.equal(await rainbow.isVisible(), showBlocks);
           assert.equal(await next.isVisible(), true);
         }
 
@@ -215,14 +230,20 @@ test('the board, retry, progression, offline play and preview isolation work in 
                 if (event.animationName !== 'completion-pop') return;
                 document.removeEventListener('animationstart', navigate);
                 const burst = document.querySelector('.completion-burst');
+                const stars = [...burst.children];
+                const withinViewport = stars.every(({ style }) => {
+                  const x = parseFloat(style.left) + parseFloat(style.getPropertyValue('--x'));
+                  const y = parseFloat(style.top) + parseFloat(style.getPropertyValue('--y'));
+                  return x >= 17.99 && x <= innerWidth - 17.99 && y >= 17.99 && y <= innerHeight - 17.99;
+                });
                 const score = document.querySelector('.score strong').textContent;
                 document.querySelector(selector).click();
-                window.transition = { score, cleanedUp: !burst.isConnected };
+                window.transition = { score, withinViewport, cleanedUp: !burst.isConnected && !event.target.isConnected };
               });
             }, selector);
             await page.locator(`.choice[data-choice="${answer}"]`).click();
             const transition = await page.waitForFunction(() => window.transition).then(handle => handle.jsonValue());
-            assert.deepEqual(transition, { score: String(index + 1), cleanedUp: true });
+            assert.deepEqual(transition, { score: String(index + 1), withinViewport: true, cleanedUp: true });
             assert.equal((await history()).length, 4 + index);
           }
         }
@@ -268,7 +289,9 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.keyboard.press('1');
       await changeMethod('blocks');
       await next.waitFor();
-      assert.equal(await page.locator('.game').getAttribute('data-method'), 'blocks');
+      assert.equal(await page.locator('.game').getAttribute('data-method'), 'input');
+      assert.ok(await page.locator('.equation.celebrate').isVisible());
+      assert.ok(await board.isHidden());
       assert.equal(await page.locator('.score strong').textContent(), '1');
       assert.deepEqual((await history())[0].attempts, [
         { selected: 2, correct: false },
@@ -293,6 +316,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.getByRole('button', { name: '1', exact: true }).click();
       await next.waitFor();
       assert.equal((await history()).length, 3);
+      assert.ok(await page.locator('.equation.celebrate').isVisible());
+      assert.ok(await board.isHidden());
       await page.locator('.home-button').click();
       await page.locator('#settings-open').click();
       await page.locator('#reset-open').click();
@@ -317,6 +342,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.keyboard.press('Shift+Numpad1');
       await next.waitFor();
       assert.equal((await history()).length, 4);
+      assert.ok(await page.locator('.equation.celebrate').isVisible());
+      assert.ok(await board.isHidden());
     } finally {
       await context.close();
     }
