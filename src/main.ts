@@ -104,6 +104,37 @@ function blocks(rows: number, columns: number) {
   ).join('');
 }
 
+async function flyAnswerNumber(source: HTMLElement, destination: HTMLElement, duration: number) {
+  const from = source.getBoundingClientRect();
+  const to = destination.getBoundingClientRect();
+  const destinationStyle = getComputedStyle(destination);
+  const flyer = document.createElement('span');
+  flyer.className = 'number-flyer';
+  flyer.setAttribute('aria-hidden', 'true');
+  flyer.textContent = source.textContent;
+  flyer.style.left = `${to.left + to.width / 2}px`;
+  flyer.style.top = `${to.top + to.height / 2}px`;
+  flyer.style.fontFamily = destinationStyle.fontFamily;
+  flyer.style.fontSize = destinationStyle.fontSize;
+  flyer.style.fontWeight = destinationStyle.fontWeight;
+  flyer.style.lineHeight = destinationStyle.lineHeight;
+  flyer.style.color = destinationStyle.color;
+  destination.closest('.game')!.append(flyer);
+
+  const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+  const dy = from.top + from.height / 2 - (to.top + to.height / 2);
+  source.style.visibility = 'hidden';
+  try {
+    await flyer.animate([
+      { transform: `translate(${dx}px, ${dy}px) translate(-50%, -50%)` },
+      { transform: 'translate(-50%, -50%)' },
+    ], { duration, easing: 'cubic-bezier(.24,.78,.24,1)', fill: 'both' }).finished.catch(() => undefined);
+  } finally {
+    flyer.remove();
+    source.style.visibility = '';
+  }
+}
+
 function renderHome(moveFocus = false) {
   stopAnswerSound();
   screen++;
@@ -170,6 +201,7 @@ function renderQuestion(stage: Factor) {
     </section>`;
 
   const board = app.querySelector<HTMLElement>('.board')!;
+  const unknown = app.querySelector<HTMLElement>('.unknown')!;
   const boardArea = app.querySelector<HTMLElement>('.board-area')!;
   const rainbow = board.querySelector<HTMLElement>('.rainbow-block')!;
   const choicesPanel = app.querySelector<HTMLElement>('.choices')!;
@@ -232,12 +264,18 @@ function renderQuestion(stage: Factor) {
       await Promise.all([blockMove.finished, spaceMove.finished]);
     }
 
-    await move(true);
+    async function revealAnswer() {
+      if (!reduced.matches) {
+        await flyAnswerNumber(button.querySelector('strong')!, unknown, 250 * durationMultiplier);
+      }
+      if (currentScreen === screen) unknown.textContent = String(answer);
+    }
+
+    await Promise.all([move(true), result === 'correct' && revealAnswer()]);
     if (currentScreen !== screen) return;
     if (result === 'correct') {
       saveMultiplicationCompletion(base, question, attempts, startedAt);
       correct++;
-      app.querySelector('.unknown')!.textContent = String(answer);
       app.querySelector('.score strong')!.textContent = String(correct);
       if (!reduced.matches) {
         const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1)) * durationMultiplier;

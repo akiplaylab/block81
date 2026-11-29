@@ -380,6 +380,14 @@ body:has(.settings-dialog[open]) { touch-action: pan-y; }
 .offline-ready svg { flex: none; }
 .equation .first { color: #1263c7; }
 .unknown { min-width: 1.28em; color: #9c4709; }
+.number-flyer {
+  position: fixed;
+  z-index: 3;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-stroke: .12em white;
+  paint-order: stroke fill;
+}
 .reward {
   display: grid;
   justify-items: center;
