@@ -76,6 +76,96 @@ test('the board, retry, progression, offline play and preview isolation work in 
     await page.locator('#settings-close').click();
   }
 
+  await t.test('answer methods preserve the round and history, including offline play', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    try {
+      await context.addInitScript(() => { Math.random = () => 0; });
+      const page = await context.newPage();
+      const equation = page.locator('.game .equation');
+      const next = page.locator('.next');
+      const board = page.locator('.board');
+      const digits = page.locator('.keypad');
+      const setting = method => page.locator(`[name="answer-method"][value="${method}"]`);
+      const history = () => page.evaluate(() => JSON.parse(localStorage.getItem('block81.multiplication.stage3.history')));
+      const changeMethod = async method => {
+        await page.locator('#settings-open').click();
+        await setting(method).check();
+        await page.locator('#settings-close').click();
+      };
+
+      await page.goto(origin + productionPath);
+      await waitForReady(page);
+      await page.locator('[data-stage="3"]').click();
+      const question = await equation.textContent();
+      await board.waitFor();
+      await page.locator('.choice[data-choice="2"]').click();
+      await changeMethod('choices');
+      await board.waitFor({ state: 'hidden' });
+      assert.equal(await equation.textContent(), question);
+      await page.getByRole('button', { name: '3', exact: true }).click();
+      await page.getByRole('status').filter({ hasText: 'ちょっと おおいね' }).waitFor();
+      await changeMethod('input');
+      await digits.waitFor();
+      assert.equal(await equation.textContent(), question);
+      await digits.getByRole('button', { name: '9' }).tap();
+      await page.getByRole('status').filter({ hasText: 'ちょっと おおいね' }).waitFor();
+      await page.keyboard.press('1');
+      await changeMethod('blocks');
+      await next.waitFor();
+      assert.equal(await page.locator('.game').getAttribute('data-method'), 'blocks');
+      assert.equal(await page.locator('.score strong').textContent(), '1');
+      assert.deepEqual((await history())[0].attempts, [
+        { selected: 2, correct: false },
+        { selected: 3, correct: false },
+        { selected: 9, correct: false },
+        { selected: 1, correct: true },
+      ]);
+      await changeMethod('choices');
+      await next.click();
+      await page.locator('.choice[data-choice="1"]').click();
+      await next.waitFor();
+      assert.equal((await history()).length, 2);
+
+      const preview = await context.newPage();
+      await preview.goto(origin + previewPaths[0]);
+      await preview.locator('#settings-open').click();
+      assert.equal(await preview.locator('[name="answer-method"][value="blocks"]').isChecked(), true);
+
+      await context.setOffline(true);
+      await page.reload();
+      await page.locator('[data-stage="3"]').click();
+      await page.getByRole('button', { name: '1', exact: true }).click();
+      await next.waitFor();
+      assert.equal((await history()).length, 3);
+      await page.locator('.home-button').click();
+      await page.locator('#settings-open').click();
+      await page.locator('#reset-open').click();
+      await page.locator('#reset-confirm').click();
+      assert.equal(await setting('blocks').isChecked(), true);
+      assert.equal((await history()).length, 3);
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('block81.settings')).answerMethod), 'blocks');
+      await page.locator('#settings-close').click();
+      await changeMethod('input');
+      await page.locator('[data-stage="3"]').click();
+      for (const viewport of [
+        { width: 320, height: 568 },
+        { width: 568, height: 320 },
+        { width: 768, height: 1024 },
+        { width: 1366, height: 768 },
+      ]) {
+        await page.setViewportSize(viewport);
+        const bounds = await digits.boundingBox();
+        assert.ok(bounds.x >= 0 && bounds.y >= 0 &&
+          bounds.x + bounds.width <= viewport.width && bounds.y + bounds.height <= viewport.height);
+      }
+      await page.keyboard.press('Shift+Numpad1');
+      await next.waitFor();
+      assert.equal((await history()).length, 4);
+    } finally {
+      await context.close();
+    }
+  });
+
   await t.test('touch zoom and native menus are suppressed only during play', async () => {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
@@ -180,7 +270,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
       }
 
       await page.locator('#settings-open').click();
-      assert.equal(await page.getByRole('radio').count(), 0);
+      assert.equal(await page.getByRole('radio').count(), 3);
+      assert.equal(await page.getByRole('radio', { name: 'ブロックつき' }).isChecked(), true);
       await page.locator('#settings-close').click();
       for (let stage = 1; stage <= 9; stage++) {
         await page.locator(`[data-stage="${stage}"]`).click();
@@ -891,7 +982,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.evaluate(() => localStorage.setItem('block81.settings', JSON.stringify({ sound: true, speed: 'normal' })));
       await page.reload();
       await gear.click();
-      assert.equal(await dialog.getByRole('radio').count(), 0);
+      assert.equal(await dialog.getByRole('radio').count(), 3);
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
       await close();
       assert.equal(await gear.evaluate(button => button === document.activeElement), true);
@@ -902,7 +993,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       assert.equal(await reset.count(), 0);
       await sound.click();
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('block81.settings'))), {
-        sound: false, randomStages: [2, 5],
+        sound: false, randomStages: [2, 5], answerMethod: 'blocks',
       });
       await next.waitFor();
       assert.equal(await dialog.evaluate(d => d.contains(document.activeElement)), true);

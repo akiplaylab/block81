@@ -40,6 +40,38 @@
       <button id="sound" class="utility sound" type="button" aria-label="おと" aria-pressed="true">
         <span class="speaker" aria-hidden="true"></span><span id="sound-state" aria-hidden="true">オン</span>
       </button>
+      <fieldset class="answer-methods">
+        <legend>こたえかた</legend>
+        <label class="answer-option">
+          <input type="radio" name="answer-method" value="blocks" checked>
+          <span>ブロックつき</span>
+          <span class="method-preview" aria-hidden="true">
+            <span>2 × ? = 6</span>
+            <span class="preview-board" data-preview-columns="3"></span>
+            <span class="preview-choices">
+              <b>2 <span class="preview-blocks solid" data-preview-columns="2"></span></b>
+              <b>3 <span class="preview-blocks solid" data-preview-columns="3"></span></b>
+              <b>4 <span class="preview-blocks solid" data-preview-columns="4"></span></b>
+            </span>
+          </span>
+        </label>
+        <label class="answer-option">
+          <input type="radio" name="answer-method" value="choices">
+          <span>すうじをえらぶ</span>
+          <span class="method-preview" aria-hidden="true">
+            <span>2 × ? = 6</span>
+            <span class="preview-choices"><b>2</b><b>3</b><b>4</b></span>
+          </span>
+        </label>
+        <label class="answer-option">
+          <input type="radio" name="answer-method" value="input">
+          <span>すうじをいれる</span>
+          <span class="method-preview" aria-hidden="true">
+            <span>2 × ? = 6</span>
+            <b class="preview-input">3</b>
+          </span>
+        </label>
+      </fieldset>
       <form method="dialog"><button id="settings-close" class="utility" type="submit">とじる</button></form>
       <button id="reset-open" type="button">はじめの せっていに もどす</button>
       <p id="offline-ready" class="offline-ready" role="status" hidden>

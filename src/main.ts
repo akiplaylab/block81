@@ -11,6 +11,8 @@ const columnAudioLeadMs = 32;
 const completionNotes = [523.25, 659.25, 783.99, 1046.5];
 let correct = 0;
 let screen = 0;
+let reflectAnswerMethod: (() => void) | undefined;
+let handleAnswerKey: ((event: KeyboardEvent) => void) | undefined;
 let audio: AudioContext | undefined;
 let answerSound: GainNode | undefined;
 let columnTimbre: PeriodicWave | undefined;
@@ -21,7 +23,12 @@ const randomEmpty = randomEditor.querySelector<HTMLElement>('#random-empty')!;
 const settings = initializeSettings(base, enabled => {
   if (enabled) prepareSound();
   else stopAnswerSound();
-}, reflectRandomStages);
+}, reflectRandomStages, () => reflectAnswerMethod?.());
+
+document.addEventListener('keydown', event => handleAnswerKey?.(event));
+for (const preview of document.querySelectorAll<HTMLElement>('[data-preview-columns]')) {
+  preview.innerHTML = blocks(2, Number(preview.dataset.previewColumns));
+}
 
 const randomStageButtons = factors.map(stage => {
   const button = document.createElement('button');
@@ -233,6 +240,8 @@ function burstCompletion(block: HTMLElement) {
 }
 
 function renderHome(moveFocus = false) {
+  reflectAnswerMethod = undefined;
+  handleAnswerKey = undefined;
   stopAnswerSound();
   screen++;
   document.body.classList.remove('playing');
@@ -288,6 +297,7 @@ function renderQuestion(fixedStage?: Factor) {
   const attempts: Attempt[] = [];
   const startedAt = performance.now();
   let locked = false;
+  let trialShake: Animation | undefined;
   app.innerHTML = `
     <section class="game">
       <header>
@@ -313,14 +323,21 @@ function renderQuestion(fixedStage?: Factor) {
           <strong>${choice}</strong><span class="choice-blocks solid" aria-hidden="true">${blocks(stage, choice)}</span>
         </button>`).join('')}
       </div>
+      <div class="keypad" role="group" aria-label="すうじキー" hidden>
+        ${factors.map(digit => `<button type="button" class="utility">${digit}</button>`).join('')}
+      </div>
     </section>`;
 
+  const game = app.querySelector<HTMLElement>('.game')!;
   const board = app.querySelector<HTMLElement>('.board')!;
   const unknown = app.querySelector<HTMLElement>('.unknown')!;
   const boardArea = app.querySelector<HTMLElement>('.board-area')!;
   const rainbow = board.querySelector<HTMLElement>('.rainbow-block')!;
   const choicesPanel = app.querySelector<HTMLElement>('.choices')!;
   const buttons = [...app.querySelectorAll<HTMLButtonElement>('.choice')];
+  const keypad = app.querySelector<HTMLElement>('.keypad')!;
+  const keys = [...keypad.querySelectorAll('button')];
+  const controls = [...buttons, ...keys];
   const status = app.querySelector<HTMLElement>('.feedback [role="status"]')!;
   const success = app.querySelector<HTMLElement>('.result')!;
   const next = app.querySelector<HTMLButtonElement>('.next')!;
@@ -336,19 +353,23 @@ function renderQuestion(fixedStage?: Factor) {
   };
   app.querySelector('h1')?.focus();
 
-  async function select(button: HTMLButtonElement) {
-    if (locked || settings.open) return;
-    if (clearTrial) {
-      clearTrial();
-      stopAnswerSound();
+  function applyAnswerMethod() {
+    if (locked || trialShake || game.dataset.method === settings.answerMethod) return;
+    clearTrial?.();
+    const method = settings.answerMethod;
+    game.dataset.method = method;
+    if (!next.hidden) return;
+    boardArea.hidden = method !== 'blocks';
+    choicesPanel.hidden = method === 'input';
+    keypad.hidden = method !== 'input';
+    for (const button of buttons) {
+      const showBlocks = method === 'blocks';
+      button.querySelector<HTMLElement>('.choice-blocks')!.hidden = !showBlocks;
+      button.setAttribute('aria-label', showBlocks ? `${button.dataset.choice} まとまり` : button.dataset.choice!);
     }
-    locked = true;
-    prepareSound();
-    for (const item of buttons) item.setAttribute('aria-disabled', 'true');
+  }
 
-    const choice = Number(button.dataset.choice) as Factor;
-    const result = compareAnswer(choice, answer);
-    attempts.push({ selected: choice, correct: result === 'correct' });
+  function placeBlocks(button: HTMLButtonElement, choice: Factor, result: ReturnType<typeof compareAnswer>) {
     const overflowColumns = Math.max(0, choice - answer);
     const source = button.querySelector<HTMLElement>('.choice-blocks')!;
     const placed = source.cloneNode(true) as HTMLElement;
@@ -389,78 +410,112 @@ function renderQuestion(fixedStage?: Factor) {
       await Promise.all([position.finished, growth.finished, space && space.finished]);
     }
 
-    async function revealAnswer() {
-      if (!reduced.matches) {
-        await flyAnswerNumber(button.querySelector('strong')!, unknown);
-      }
-      if (currentScreen === screen) unknown.textContent = String(answer);
-    }
+    return {
+      placed,
+      moveToBoard,
+      clear() {
+        placed.remove();
+        boardArea.style.removeProperty('--overflow-columns');
+        source.style.visibility = '';
+      },
+    };
+  }
 
-    await Promise.all([moveToBoard(), result === 'correct' && revealAnswer()]);
+  async function revealAnswer(source: HTMLElement) {
+    if (!reduced.matches) await flyAnswerNumber(source, unknown);
+    if (currentScreen === screen) unknown.textContent = String(answer);
+  }
+
+  async function celebrateBlocks(placed: HTMLElement) {
+    if (!reduced.matches) {
+      const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
+      const delays = Array.from({ length: answer }, (_, index) => index * interval);
+      playColumns(delays);
+      const colorStart = document.timeline.currentTime;
+      await Promise.all([...placed.children].map((column, index) => {
+        const color = document.createElement('span');
+        color.className = 'column-color';
+        color.style.backgroundSize = `${answer * 100}% 100%`;
+        color.style.backgroundPositionX = answer === 1 ? '0%' : `${index * 100 / (answer - 1)}%`;
+        column.prepend(color);
+        const animation = color.animate([{ opacity: 0 }, { opacity: 1 }], {
+          delay: columnAudioLeadMs + delays[index],
+          duration: 70,
+          easing: 'ease-out',
+          fill: 'backwards',
+        });
+        if (colorStart !== null) animation.startTime = colorStart;
+        return animation.finished;
+      }));
+      if (currentScreen !== screen) return;
+    }
+    if (answer > 1 && !reduced.matches) {
+      board.classList.add('merging');
+      await placed.animate([
+        { columnGap: 'var(--column-gap)' },
+        { columnGap: '0px' },
+      ], { duration: 126, easing: 'ease-in-out', fill: 'forwards' }).finished;
+      if (currentScreen !== screen) return;
+    }
+    const mergedColumn = placed.firstElementChild!.getBoundingClientRect();
+    placed.remove();
+    board.classList.remove('merging');
+    board.classList.add('completed');
+    board.setAttribute('aria-label', `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
+    rainbow.hidden = false;
+    playFeedbackNotes(completionNotes, .06, .108);
+    if (!reduced.matches) {
+      const bounds = rainbow.getBoundingClientRect();
+      const startWidth = mergedColumn.width * answer;
+      const startHeight = mergedColumn.height;
+      const startY = mergedColumn.top + startHeight / 2 - bounds.top - bounds.height / 2;
+      await rainbow.animate([
+        { transform: `translateY(${startY}px) scale(${startWidth / bounds.width}, ${startHeight / bounds.height})` },
+        { transform: 'scale(1.10)', offset: .39 },
+        { transform: 'scale(.97)', offset: .68 },
+        { transform: 'scale(1)' },
+      ], { duration: 245, easing: 'ease-out' }).finished;
+      if (currentScreen !== screen) return;
+    }
+  }
+
+  async function select(button: HTMLButtonElement, choice: Factor) {
+    if (locked || !next.hidden || settings.open) return;
+    if (clearTrial) {
+      clearTrial();
+      stopAnswerSound();
+    }
+    locked = true;
+    prepareSound();
+    for (const item of controls) item.setAttribute('aria-disabled', 'true');
+
+    const result = compareAnswer(choice, answer);
+    attempts.push({ selected: choice, correct: result === 'correct' });
+    const placement = game.dataset.method === 'blocks' ? placeBlocks(button, choice, result) : undefined;
+    await Promise.all([
+      placement?.moveToBoard(),
+      result === 'correct' && revealAnswer(button.querySelector('strong') ?? button),
+    ]);
     if (currentScreen !== screen) return;
     if (result === 'correct') {
       saveMultiplicationCompletion(base, question, attempts, startedAt);
       correct++;
-      app.querySelector('.score strong')!.textContent = String(correct);
-      if (!reduced.matches) {
-        const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
-        const delays = Array.from({ length: answer }, (_, index) => index * interval);
-        playColumns(delays);
-        const colorStart = document.timeline.currentTime;
-        await Promise.all([...placed.children].map((column, index) => {
-          const color = document.createElement('span');
-          color.className = 'column-color';
-          color.style.backgroundSize = `${answer * 100}% 100%`;
-          color.style.backgroundPositionX = answer === 1 ? '0%' : `${index * 100 / (answer - 1)}%`;
-          column.prepend(color);
-          const animation = color.animate([{ opacity: 0 }, { opacity: 1 }], {
-            delay: columnAudioLeadMs + delays[index],
-            duration: 70,
-            easing: 'ease-out',
-            fill: 'backwards',
-          });
-          if (colorStart !== null) animation.startTime = colorStart;
-          return animation.finished;
-        }));
-        if (currentScreen !== screen) return;
-      }
-      if (answer > 1 && !reduced.matches) {
-        board.classList.add('merging');
-        await placed.animate([
-          { columnGap: 'var(--column-gap)' },
-          { columnGap: '0px' },
-        ], { duration: 126, easing: 'ease-in-out', fill: 'forwards' }).finished;
-        if (currentScreen !== screen) return;
-      }
-      const mergedColumn = placed.firstElementChild!.getBoundingClientRect();
-      placed.remove();
-      board.classList.remove('merging');
-      board.classList.add('completed');
-      board.setAttribute('aria-label', `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
-      rainbow.hidden = false;
-      playFeedbackNotes(completionNotes, .06, .108);
-      if (!reduced.matches) {
-        const bounds = rainbow.getBoundingClientRect();
-        const startWidth = mergedColumn.width * answer;
-        const startHeight = mergedColumn.height;
-        const startY = mergedColumn.top + startHeight / 2 - bounds.top - bounds.height / 2;
-        await rainbow.animate([
-          { transform: `translateY(${startY}px) scale(${startWidth / bounds.width}, ${startHeight / bounds.height})` },
-          { transform: 'scale(1.10)', offset: .39 },
-          { transform: 'scale(.97)', offset: .68 },
-          { transform: 'scale(1)' },
-        ], { duration: 245, easing: 'ease-out' }).finished;
-        if (currentScreen !== screen) return;
-      }
+      game.querySelector('.score strong')!.textContent = String(correct);
+      if (placement) await celebrateBlocks(placement.placed);
+      else playFeedbackNotes(completionNotes, .06, .108);
+      if (currentScreen !== screen) return;
       choicesPanel.hidden = true;
+      keypad.hidden = true;
       success.hidden = false;
       next.hidden = false;
+      locked = false;
+      applyAnswerMethod();
       if (!settings.open) next.focus();
-      if (!reduced.matches) burstCompletion(rainbow);
+      if (placement && !reduced.matches) burstCompletion(rainbow);
       return;
     }
 
-    placed.classList.add('trial');
+    placement?.placed.classList.add('trial');
     status.textContent = result === 'short' ? 'ちょっと たりないね' : 'ちょっと おおいね';
     playFeedbackNotes([440, 329.63], .08, .0576);
     const shake = reduced.matches ? undefined : button.animate([
@@ -472,17 +527,33 @@ function renderQuestion(fixedStage?: Factor) {
     clearTrial = () => {
       window.clearTimeout(timer);
       shake?.cancel();
-      placed.remove();
-      boardArea.style.removeProperty('--overflow-columns');
-      source.style.visibility = '';
+      trialShake = undefined;
+      placement?.clear();
       status.textContent = '';
       clearTrial = undefined;
     };
-    for (const item of buttons) item.removeAttribute('aria-disabled');
+    for (const item of controls) item.removeAttribute('aria-disabled');
     locked = false;
+    trialShake = shake;
+    if (shake) {
+      void shake.finished.then(() => {
+        trialShake = undefined;
+        applyAnswerMethod();
+      }, () => undefined);
+    }
+    applyAnswerMethod();
   }
 
-  for (const button of buttons) button.onclick = () => void select(button);
+  reflectAnswerMethod = applyAnswerMethod;
+  applyAnswerMethod();
+  for (const button of buttons) button.onclick = () => void select(button, Number(button.dataset.choice) as Factor);
+  for (const [index, key] of keys.entries()) key.onclick = () => void select(key, factors[index]);
+  handleAnswerKey = event => {
+    if (settings.open || keypad.hidden || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    if (!/^[1-9]$/.test(event.key)) return;
+    event.preventDefault();
+    if (!event.repeat) keys[Number(event.key) - 1].click();
+  };
 }
 
 renderHome();

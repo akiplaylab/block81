@@ -424,6 +424,35 @@ body:has(#random-editor[open]) .random-card {
 .settings-dialog h2 { margin: 0 0 8px; font-size: 1.2rem; }
 .settings-dialog form { margin-top: 10px; }
 .settings-dialog form[method="dialog"] { text-align: right; }
+.answer-methods {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.answer-methods legend { margin-bottom: 6px; padding: 0; }
+.answer-option {
+  display: grid;
+  grid-template-columns: auto 1fr minmax(72px, auto);
+  gap: clamp(6px, 2vw, 12px);
+  align-items: center;
+  padding: 6px 8px;
+  min-height: 56px;
+  border: 2px solid #d8e9fa;
+  border-radius: 12px;
+  background: white;
+  font-size: clamp(13px, 4vw, 16px);
+  cursor: pointer;
+}
+.answer-option:has(:checked) { border-color: #567bd0; background: #eaf1ff; }
+.answer-option input { margin: 0; accent-color: #4c65b4; }
+.method-preview { display: grid; justify-items: center; gap: 2px; font: 800 12px / 1 system-ui, sans-serif; }
+.preview-board, .preview-choices, .preview-choices b { display: flex; align-items: center; gap: 2px; }
+.preview-board, .preview-blocks { --cell: 5px; --column-gap: 1px; }
+.preview-board .column { border: 1px dashed #6b8bb6; background: #deebf9; }
+.preview-choices b, .preview-input { padding: 2px 4px; border-radius: 4px; background: #ffedcb; color: #9c4709; }
 #random-editor {
   position: fixed;
   inset: auto;
@@ -549,7 +578,7 @@ body:has(#random-editor[open]) .random-card {
   background: #f5fbffeb;
   box-shadow: 0 5px 0 #77a2d752, 0 10px 24px #638bc635;
 }
-.board, .placed, .choice-blocks, .brand-blocks { display: flex; gap: var(--column-gap); }
+.board, .placed, .choice-blocks, .brand-blocks, .preview-blocks { display: flex; gap: var(--column-gap); }
 .column {
   position: relative;
   display: flex;
@@ -605,7 +634,7 @@ body:has(#random-editor[open]) .random-card {
   --dark: #ff9125;
   --edge: #dc7616;
 }
-.choice-blocks, .placed {
+.choice-blocks, .placed, .preview-blocks {
   --light: #ffe49c;
   --mid: #ffbb4a;
   --dark: #ff9125;
@@ -640,6 +669,20 @@ body:has(#random-editor[open]) .random-card {
 .choice-blocks { --cell: var(--choice-cell); --column-gap: 2px; }
 .placed.trial { opacity: .76; }
 .choice[aria-disabled="true"] { cursor: default; }
+.game[data-method="choices"] .choice { justify-content: center; min-height: 60px; }
+.reward:has(.board-area[hidden] + .result[hidden]) { display: none; }
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: min(100%, 360px);
+}
+.keypad button {
+  min-height: clamp(44px, 10dvh, 100px);
+  padding: 0;
+  border-radius: 12px;
+  font-size: clamp(24px, min(7vw, 5dvh), 46px);
+}
 .feedback {
   height: 1.65rem;
   margin-top: min(0px, calc(7px - 1.1dvh));
@@ -662,8 +705,15 @@ body:has(#random-editor[open]) .random-card {
   }
   .game .equation { grid-area: equation; min-width: min(45vw, 360px); }
   .reward { grid-area: board; }
-  .choices { grid-area: choices; }
+  .choices, .keypad { grid-area: choices; }
   .feedback { grid-area: feedback; }
   .game:has(.next:not([hidden])) { grid-template-areas: "equation board" "next board"; }
   .next { grid-area: next; }
+  .game:is([data-method="choices"], [data-method="input"]):has(.next[hidden]) {
+    grid-template-areas: "equation choices" "feedback choices";
+  }
+  .game:has(.board-area[hidden]) .equation { min-width: 0; }
+  .game:has(.board-area[hidden]):has(.next:not([hidden])) {
+    grid-template-areas: "equation equation" "board board" "next next";
+  }
 }
