@@ -369,6 +369,22 @@ test('the board, retry, progression, offline play and preview isolation work in 
           : { count: 0, value: null, slot: '3' });
         await checkCompletion(3, 3);
         assert.equal(await page.locator('.number-flyer').count(), 0);
+        const burst = page.locator('.completion-burst');
+        if (viewport.width === 768) {
+          assert.deepEqual(await burst.evaluate(layer => {
+            const block = document.querySelector('.rainbow-block').getBoundingClientRect();
+            const star = layer.firstElementChild;
+            return {
+              count: layer.childElementCount,
+              centered: Math.abs(parseFloat(star.style.left) - block.left - block.width / 2) < 1 &&
+                Math.abs(parseFloat(star.style.top) - block.top - block.height / 2) < 1,
+              decorative: layer.getAttribute('aria-hidden'),
+            };
+          }), { count: 12, centered: true, decorative: 'true' });
+          await burst.waitFor({ state: 'detached' });
+        } else {
+          assert.equal(await burst.count(), 0);
+        }
         const historyKey = 'block81.multiplication.stage3.history';
         const [completion] = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), historyKey);
         const { elapsedMs, completedAt, ...record } = completion;

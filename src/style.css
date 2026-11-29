@@ -388,6 +388,28 @@ body:has(.settings-dialog[open]) { touch-action: pan-y; }
   -webkit-text-stroke: .12em white;
   paint-order: stroke fill;
 }
+.completion-burst {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+.completion-burst > span {
+  position: absolute;
+  color: hsl(var(--hue), 95%, 60%);
+  font-size: clamp(16px, 4vw, 34px);
+  text-shadow: 0 0 5px white, 0 0 10px white;
+  animation: completion-burst var(--burst-duration) ease-out both;
+}
+@keyframes completion-burst {
+  from { transform: translate(-50%, -50%) scale(.25); opacity: 0; }
+  22%, 72% { opacity: 1; }
+  to { transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(65deg) scale(.55); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .completion-burst { visibility: hidden; }
+}
 .reward {
   display: grid;
   justify-items: center;

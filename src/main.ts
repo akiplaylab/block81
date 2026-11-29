@@ -135,6 +135,32 @@ async function flyAnswerNumber(source: HTMLElement, destination: HTMLElement, du
   }
 }
 
+function burstCompletion(block: HTMLElement, durationMultiplier: number) {
+  const bounds = block.getBoundingClientRect();
+  const burst = document.createElement('span');
+  burst.className = 'completion-burst';
+  burst.setAttribute('aria-hidden', 'true');
+  burst.style.setProperty('--burst-duration', `${670 * durationMultiplier}ms`);
+  const hues = [44, 52, 326, 190, 268];
+  const count = 12;
+
+  for (let index = 0; index < count; index++) {
+    const star = document.createElement('span');
+    const angle = index * 2 * Math.PI / count;
+    const distance = index % 3;
+    star.textContent = index % 2 ? '✦' : '★';
+    star.style.left = `${bounds.left + bounds.width / 2}px`;
+    star.style.top = `${bounds.top + bounds.height / 2}px`;
+    star.style.setProperty('--x', `${Math.cos(angle) * bounds.width * (.4 + distance * .06)}px`);
+    star.style.setProperty('--y', `${Math.sin(angle) * (48 + distance * 17)}px`);
+    star.style.setProperty('--hue', String(hues[index % hues.length]));
+    burst.append(star);
+  }
+
+  burst.addEventListener('animationend', () => burst.remove(), { once: true });
+  block.closest('.game')!.append(burst);
+}
+
 function renderHome(moveFocus = false) {
   stopAnswerSound();
   screen++;
@@ -331,6 +357,7 @@ function renderQuestion(stage: Factor) {
       success.hidden = false;
       next.hidden = false;
       if (!settings.open) next.focus();
+      if (!reduced.matches) burstCompletion(rainbow, durationMultiplier);
       return;
     }
 
