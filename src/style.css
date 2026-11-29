@@ -124,44 +124,6 @@ header {
   font-size: clamp(14px, 2.2vw, 19px);
 }
 
-.preview-comparison {
-  position: absolute;
-  inset: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) auto auto;
-  z-index: 3;
-  font-size: .875rem;
-}
-.preview-comparison summary { display: flex; cursor: pointer; }
-.preview-comparison summary::-webkit-details-marker { display: none; }
-.preview-presets {
-  position: absolute;
-  top: calc(var(--control) + 8px);
-  right: 0;
-  display: grid;
-  grid-template-columns: minmax(0, .85fr) minmax(0, 1fr) minmax(0, 1.2fr);
-  width: min(25rem, calc(100vw - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right))));
-  gap: .35rem;
-  padding: .25rem .5rem;
-  border-radius: .75rem;
-  background: #f5fbff;
-  white-space: nowrap;
-}
-.preview-presets select {
-  display: block;
-  width: 100%;
-  min-height: 36px;
-  font: 600 clamp(.75rem, 3.5vw, .875rem) system-ui, sans-serif;
-}
-.preview-comparison[open] + main :is(.home, .game) {
-  padding-top: calc(max(10px, env(safe-area-inset-top)) + var(--control) + 70px);
-}
-.preview-audio-check .preview-presets button {
-  grid-column: 1 / -1;
-  min-height: 44px;
-}
-.preview-audio-check[open] + main :is(.home, .game) {
-  padding-top: calc(max(10px, env(safe-area-inset-top)) + var(--control) + 120px);
-}
-
 .primary {
   padding: .1em 1.25em;
   color: white;
@@ -374,29 +336,19 @@ main { position: relative; }
   border-radius: inherit;
 }
 .solid .column {
-  background: linear-gradient(110deg, var(--light), var(--mid) 48%, var(--dark));
+  background: linear-gradient(150deg, var(--light), var(--mid) 48%, var(--dark));
   box-shadow: inset 0 0 0 1px var(--edge), inset 0 2px 1px #ffffff85, inset 0 -3px 0 #63377721, 0 2px 4px #51699b36;
 }
 .solid .column::before {
   content: "";
   position: absolute;
-  inset: 2px auto 2px 17%;
-  width: 26%;
-  border-radius: 100px;
-  background: linear-gradient(#ffffffa0, #ffffff0d);
-  opacity: var(--block-gloss, 1);
-  pointer-events: none;
-}
-.block10-gloss .solid .column {
-  background: linear-gradient(150deg, var(--light), var(--mid) 48%, var(--dark));
-}
-.block10-gloss .solid .column::before {
   inset: calc(var(--cell) * .12) auto auto calc(var(--cell) * .13);
   width: calc(var(--cell) * .26);
   height: calc(var(--cell) * .13);
   border-radius: 100%;
   background: #ffffffb3;
   transform: rotate(-23deg);
+  pointer-events: none;
 }
 .brand-blocks {
   --cell: clamp(12px, 3.5dvh, 31px);

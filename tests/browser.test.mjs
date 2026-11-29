@@ -393,7 +393,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
     });
   }
 
-  await t.test('preview presets work independently across screens and answers', async () => {
+  await t.test('fixed gloss and pentatonic column sounds work in gameplay and offline', async () => {
     const page = await browser.newPage({ viewport: { width: 320, height: 568 } });
     page.setDefaultTimeout(10_000);
     try {
@@ -418,14 +418,6 @@ test('the board, retry, progression, offline play and preview isolation work in 
         };
       });
       await page.goto(origin + productionPath);
-      assert.equal(await page.locator('.preview-comparison').count(), 0);
-      await page.goto(origin + previewPaths[1]);
-      const toggle = page.getByText('演出比較');
-      const speed = page.getByLabel('速度');
-      const gloss = page.getByLabel('光沢');
-      const sound = page.getByLabel('効果音');
-      const opacity = selector => page.locator(selector).first().evaluate(column =>
-        Number(getComputedStyle(column, '::before').opacity));
       const takeTimings = () => page.evaluate(() => window.animationTimings.splice(0));
       const takeNotes = () => page.evaluate(() => window.notes.splice(0));
       const checkBlock10Gloss = async selector => {
@@ -441,36 +433,26 @@ test('the board, retry, progression, offline play and preview isolation work in 
             getComputedStyle(column).backgroundImage.startsWith('linear-gradient(150deg');
         }), selector);
       };
-      await toggle.click();
-      assert.equal(await speed.inputValue(), '1');
-      assert.equal(await gloss.inputValue(), 'block10');
-      assert.equal(await sound.inputValue(), 'pentatonic');
+      await checkBlock10Gloss('.brand-blocks .column');
+      await page.goto(origin + previewPaths[1] + '?audio-check=sine');
+      assert.equal(await page.getByText('演出比較').count(), 0);
+      assert.equal(await page.getByRole('button', { name: '列音を1音だけ鳴らす' }).count(), 0);
       await checkBlock10Gloss('.brand-blocks .column');
       for (const stage of [1, 2, 5, 9]) {
         await page.locator(`[data-stage="${stage}"]`).click();
         await checkBlock10Gloss('.choice-blocks .column');
         await page.locator('.home-button').click();
       }
-      await gloss.selectOption('.6');
-      assert.equal(await opacity('.brand-blocks .column'), .6);
-
-      for (const [answer, preset, scale, soundPreset, pitches, viewport] of [
-        [1, '1', 1, 'major', [60], { width: 320, height: 568 }],
-        [2, '.85', .85, 'major', [60, 62], { width: 568, height: 320 }],
-        [5, '.7', .7, 'pentatonic', [60, 62, 64, 67, 69], { width: 768, height: 1024 }],
-        [9, '.7', .7, 'repeated', Array(9).fill(60), { width: 1366, height: 768 }],
+      const pitches = [60, 62, 64, 67, 69, 72, 74, 76, 79];
+      for (const [answer, viewport] of [
+        [1, { width: 320, height: 568 }],
+        [2, { width: 568, height: 320 }],
+        [5, { width: 768, height: 1024 }],
+        [9, { width: 1366, height: 768 }],
       ]) {
         await page.setViewportSize(viewport);
         await page.evaluate(answer => { Math.random = () => (answer - .5) / 9; }, answer);
-        await speed.selectOption(preset);
-        await sound.selectOption(soundPreset);
         await page.locator('[data-stage="3"]').click();
-        const panel = await page.locator('.preview-presets').boundingBox();
-        for (const selector of ['.board', '.choices', '.test-banner']) {
-          const bounds = await page.locator(selector).boundingBox();
-          assert.ok(panel.y + panel.height <= bounds.y || panel.x >= bounds.x + bounds.width, selector);
-        }
-        assert.equal(await opacity('.choice-blocks .column'), answer === 1 ? .6 : .3);
         if (answer === 9) {
           await page.locator('.choice').first().click();
           await page.locator('.placed').waitFor({ state: 'detached' });
@@ -478,48 +460,38 @@ test('the board, retry, progression, offline play and preview isolation work in 
           assert.deepEqual(await takeNotes(), []);
         }
         await page.locator(`[data-choice="${answer}"]`).click();
-        assert.equal(await opacity('.correct-placement .column'), answer === 1 ? .6 : .3);
-        await gloss.selectOption('.3');
-        assert.equal(await opacity('.correct-placement .column'), .3);
-        await speed.selectOption(preset === '1' ? '.7' : '1');
-        await sound.selectOption(soundPreset === 'major' ? 'repeated' : 'major');
+        await checkBlock10Gloss('.correct-placement .column');
         if (answer === 5) {
-          await gloss.selectOption('block10');
           await page.locator('.column-color').first().waitFor();
           await checkBlock10Gloss('.correct-placement .column');
-          await gloss.selectOption('.3');
         }
         await page.locator('.result').waitFor();
         const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
         assert.deepEqual(await takeTimings(), [
-          ['placed', 330 * scale, 0],
-          ...Array.from({ length: answer }, (_, index) => ['column-color', 100 * scale, 32 + index * interval * scale]),
-          ...(answer > 1 ? [['placed', 180 * scale, 0]] : []),
-          ['rainbow-block', 350 * scale, 0],
+          ['placed', 330, 0],
+          ...Array.from({ length: answer }, (_, index) => ['column-color', 100, 32 + index * interval]),
+          ...(answer > 1 ? [['placed', 180, 0]] : []),
+          ['rainbow-block', 350, 0],
         ]);
         const notes = await takeNotes();
         const columnNotes = notes.filter(note => note.type === 'custom');
-        assert.deepEqual(columnNotes.map(note => Math.round(69 + 12 * Math.log2(note.frequency / 440))), pitches);
+        assert.deepEqual(columnNotes.map(note => Math.round(69 + 12 * Math.log2(note.frequency / 440))), pitches.slice(0, answer));
         assert.ok(columnNotes[0].at - columnNotes[0].now >= .02);
         columnNotes.forEach((note, index) =>
-          assert.ok(Math.abs((note.at - columnNotes[0].at) * 1000 - index * interval * scale) < .1));
+          assert.ok(Math.abs((note.at - columnNotes[0].at) * 1000 - index * interval) < .1));
         assert.deepEqual(notes.filter(note => note.type === 'sine').map(note => Math.round(note.frequency)), [587, 740, 880]);
         await page.locator('.home-button').click();
       }
-      await toggle.click();
-      assert.equal(await speed.isVisible(), false);
       await page.waitForFunction(() => navigator.serviceWorker.controller);
       await page.context().setOffline(true);
       await page.reload();
-      assert.equal(await speed.inputValue(), '1');
-      assert.equal(await gloss.inputValue(), 'block10');
-      assert.equal(await sound.inputValue(), 'pentatonic');
+      await checkBlock10Gloss('.brand-blocks .column');
       await page.evaluate(() => { Math.random = () => 8.5 / 9; });
       await page.locator('[data-stage="3"]').click();
       await page.locator('[data-choice="9"]').click();
       await page.waitForFunction(() => window.notes.length === 9);
       assert.deepEqual((await takeNotes()).map(note => Math.round(69 + 12 * Math.log2(note.frequency / 440))),
-        [60, 62, 64, 67, 69, 72, 74, 76, 79]);
+        pitches);
       await page.locator('.home-button').click();
       assert.equal(await page.evaluate(() => window.disconnectedAudio), 1);
       await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -532,7 +504,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
     }
   });
 
-  await t.test('real-time audio reaches the answer gain before the device output', async t => {
+  await t.test('real-time audio reaches the answer gain before the device output', async () => {
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
     try {
@@ -604,103 +576,25 @@ test('the board, retry, progression, offline play and preview isolation work in 
         window.starts.length = 0;
         window.frames.length = 0;
       });
-      async function verifyRecording(answer, waveform, completion, label) {
+      await page.goto(origin + previewPaths[1]);
+      for (const answer of [1, 2, 3, 9]) {
+        await page.evaluate(answer => { Math.random = () => (answer - .5) / 9; }, answer);
+        await clearRecording();
+        await page.locator('[data-stage="3"]').click();
+        await page.locator('[data-choice="' + answer + '"]').click();
+        await page.locator('.result').waitFor();
         await page.waitForFunction(answer => {
           const note = window.starts[answer - 1];
           return note && window.frames.at(-1)?.time > note.at + .018;
         }, answer);
         const result = await recorded(answer);
-        assert.ok(result.states.includes('running'), JSON.stringify(result));
-        assert.ok(result.resumes.every(resume => resume.after === 'running' && resume.at <= result.notes[0].at));
+        assert.ok(result.states.includes('running'), JSON.stringify(result.states));
         assert.equal(result.notes.length, answer);
-        assert.ok(result.notes.every(note => note.state === 'running' && note.at > note.now && note.type === waveform));
+        assert.ok(result.resumes.every(resume => resume.after === 'running' && resume.at <= result.notes[0].at));
+        assert.ok(result.notes.every(note => note.state === 'running' && note.at > note.now && note.type === 'custom'));
         assert.ok(result.attacks.every(rms => rms > .015), JSON.stringify(result));
-        assert.deepEqual(result.completion.map(note => note.type), completion);
-        if (label) {
-          const state = result.states.join(' → ');
-          const lead = 1000 * (result.notes[0].at - result.notes[0].now);
-          t.diagnostic(`${label}: ${state}, ${lead.toFixed(1)} ms lead, attack RMS ${result.attacks[0].toFixed(3)}`);
-        }
-      }
-      for (const mode of ['', 'column', 'sine']) {
-        await page.goto(origin + previewPaths[1] + (mode ? `?audio-check=${mode}` : ''));
-        const waveform = mode === 'sine' ? 'sine' : 'custom';
-        for (const answer of mode ? [1] : [1, 2, 3, 9]) {
-          await page.evaluate(answer => { Math.random = () => (answer - .5) / 9; }, answer);
-          await clearRecording();
-          await page.locator('[data-stage="3"]').click();
-          await page.locator(`[data-choice="${answer}"]`).click();
-          await page.locator('.result').waitFor();
-          await verifyRecording(answer, waveform, mode ? [] : ['sine', 'sine', 'sine'], answer === 1 && (mode || 'regular'));
-          await page.locator('.home-button').click();
-        }
-        const listen = page.getByRole('button', { name: '列音を1音だけ鳴らす' });
-        assert.equal(await listen.count(), mode ? 1 : 0);
-        if (mode) {
-          await clearRecording();
-          await listen.click();
-          await verifyRecording(1, waveform, [], `standalone ${mode}`);
-        }
-      }
-    } finally {
-      await page.close();
-    }
-  });
-
-  await t.test('the rendered column sound has an audible attack for every column', async () => {
-    const page = await browser.newPage();
-    page.setDefaultTimeout(10_000);
-    try {
-      await page.addInitScript(() => {
-        const animate = Element.prototype.animate;
-        Element.prototype.animate = function (frames, timing) {
-          const animation = animate.call(this, frames, timing);
-          if (this.classList.contains('placed') && frames[0].transform) animation.finish();
-          return animation;
-        };
-        window.AudioContext = class extends OfflineAudioContext {
-          constructor() {
-            super(1, 24000, 48000);
-            window.columnAudio = this;
-          }
-          get state() { return 'running'; }
-        };
-      });
-      for (const answer of [1, 2, 3, 9]) {
-        for (const [preset, scale] of [['1', 1], ['.85', .85], ['.7', .7]]) {
-          for (const sound of ['major', 'pentatonic', 'repeated']) {
-            await page.goto(origin + previewPaths[1]);
-            await page.evaluate(({ answer, preset, sound }) => {
-              Math.random = () => (answer - .5) / 9;
-              for (const [name, value] of [['speed', preset], ['sound', sound]]) {
-                const select = document.querySelector(`[name="${name}"]`);
-                select.value = value;
-                select.dispatchEvent(new Event('change'));
-              }
-              document.querySelector('[data-stage="3"]').click();
-              document.querySelector(`[data-choice="${answer}"]`).click();
-            }, { answer, preset, sound });
-            await page.waitForFunction(() => document.querySelector('.column-color'));
-            const attacks = await page.evaluate(async ({ answer, scale }) => {
-              const buffer = await window.columnAudio.startRendering();
-              const samples = buffer.getChannelData(0);
-              const rms = (from, to) => {
-                const segment = samples.slice(Math.round(from * 48), Math.round(to * 48));
-                return Math.sqrt(segment.reduce((sum, sample) => sum + sample ** 2, 0) / segment.length);
-              };
-              const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
-              return Array.from({ length: answer }, (_, index) => {
-                const at = 32 + index * interval * scale;
-                return { before: rms(at - 5, at), attack: rms(at + 3, at + 10) };
-              });
-            }, { answer, scale });
-            assert.ok(attacks[0].before < .0001, 'silence before the first note');
-            for (const [index, { before, attack }] of attacks.entries()) {
-              assert.ok(attack > .018 && attack > before * 1.8,
-                `${answer} columns, ${preset}, ${sound}, note ${index + 1}: ${before} → ${attack}`);
-            }
-          }
-        }
+        assert.deepEqual(result.completion.map(note => note.type), ['sine', 'sine', 'sine']);
+        await page.locator('.home-button').click();
       }
     } finally {
       await page.close();

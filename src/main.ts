@@ -4,91 +4,18 @@ import './style.css';
 
 const app = document.querySelector<HTMLElement>('#app')!;
 const base = import.meta.env.BASE_URL;
-const audioCheck = import.meta.env.MODE === 'pages-test'
-  ? new URLSearchParams(location.search).get('audio-check')
-  : null;
-const isolatedColumnSound = audioCheck === 'column' || audioCheck === 'sine';
+const columnNotes = [60, 62, 64, 67, 69, 72, 74, 76, 79];
+const columnAudioLeadMs = 32;
 let correct = 0;
 let screen = 0;
 let audio: AudioContext | undefined;
 let answerSound: GainNode | undefined;
 let columnTimbre: PeriodicWave | undefined;
-let correctDurationScale = 1;
-let columnNotes = [60, 62, 64, 65, 67, 69, 71, 72, 74];
-
-if (import.meta.env.MODE === 'pages-test') {
-  const scales: Record<string, number[]> = {
-    major: columnNotes,
-    pentatonic: [60, 62, 64, 67, 69, 72, 74, 76, 79],
-    repeated: Array(9).fill(60),
-  };
-  const comparison = document.createElement('details');
-  comparison.className = 'preview-comparison';
-  comparison.innerHTML = `
-    <summary class="utility">演出比較</summary>
-    <div class="preview-presets">
-      <label>速度
-        <select name="speed">
-          <option value="1">現在</option>
-          <option value=".85">少し速い</option>
-          <option value=".7">速い</option>
-        </select>
-      </label>
-      <label>光沢
-        <select name="gloss">
-          <option value="1">現在</option>
-          <option value=".6">控えめ</option>
-          <option value=".3">かなり控えめ</option>
-          <option value="block10" selected>B案・Block10</option>
-        </select>
-      </label>
-      <label>効果音
-        <select name="sound">
-          <option value="major">通常（ハ長調）</option>
-          <option value="pentatonic" selected>ペンタトニック</option>
-          <option value="repeated">同じ音</option>
-        </select>
-      </label>
-    </div>`;
-  const speed = comparison.querySelector<HTMLSelectElement>('[name="speed"]')!;
-  const gloss = comparison.querySelector<HTMLSelectElement>('[name="gloss"]')!;
-  const sound = comparison.querySelector<HTMLSelectElement>('[name="sound"]')!;
-  speed.onchange = () => { correctDurationScale = Number(speed.value); };
-  function applyGloss() {
-    const block10 = gloss.value === 'block10';
-    app.classList.toggle('block10-gloss', block10);
-    app.style.setProperty('--block-gloss', block10 ? '1' : gloss.value);
-  }
-  gloss.onchange = applyGloss;
-  sound.onchange = () => { columnNotes = scales[sound.value]; };
-  applyGloss();
-  columnNotes = scales[sound.value];
-  if (isolatedColumnSound) {
-    comparison.classList.add('preview-audio-check');
-    comparison.open = true;
-    const listen = document.createElement('button');
-    listen.type = 'button';
-    listen.className = 'utility';
-    listen.textContent = '列音を1音だけ鳴らす';
-    listen.onclick = async () => {
-      listen.disabled = true;
-      const currentScreen = screen;
-      await prepareSound();
-      if (currentScreen === screen) {
-        stopAnswerSound();
-        playColumns(columnNotes, [0], audioCheck === 'sine');
-      }
-      listen.disabled = false;
-    };
-    comparison.querySelector('.preview-presets')!.append(listen);
-  }
-  app.before(comparison);
-}
 
 function prepareSound() {
   try {
     audio ??= new AudioContext();
-    if (audio.state === 'suspended') return audio.resume().catch(() => undefined);
+    if (audio.state === 'suspended') void audio.resume().catch(() => undefined);
   } catch {
     return;
   }
@@ -126,24 +53,23 @@ function stopAnswerSound() {
   answerSound = undefined;
 }
 
-function playColumns(notes: number[], delays: number[], sine = false) {
+function playColumns(delays: number[]) {
   if (!audio || audio.state !== 'running') return 0;
   const context = audio;
   const output = answerSoundOutput(context);
-  const timbre = sine ? undefined : columnTimbre ??= context.createPeriodicWave(
+  const timbre = columnTimbre ??= context.createPeriodicWave(
     new Float32Array(6), Float32Array.of(0, 1, .26, .14, .07, .04)
   );
   const voices = delays.map((_, index) => {
-    const frequency = 440 * 2 ** ((notes[index] - 69) / 12);
+    const frequency = 440 * 2 ** ((columnNotes[index] - 69) / 12);
     const tone = context.createOscillator();
     const volume = context.createGain();
-    if (timbre) tone.setPeriodicWave(timbre);
+    tone.setPeriodicWave(timbre);
     tone.frequency.value = frequency;
     tone.connect(volume).connect(output);
     return { tone, gain: volume.gain };
   });
-  const leadMs = 32;
-  const start = context.currentTime + leadMs / 1000;
+  const start = context.currentTime + columnAudioLeadMs / 1000;
   voices.forEach(({ tone, gain }, index) => {
     const at = start + delays[index] / 1000;
     gain.setValueAtTime(0, at);
@@ -153,7 +79,7 @@ function playColumns(notes: number[], delays: number[], sine = false) {
     tone.start(at);
     tone.stop(at + .19);
   });
-  return leadMs;
+  return columnAudioLeadMs;
 }
 
 function blocks(rows: number, columns: number) {
@@ -240,13 +166,11 @@ function renderQuestion(stage: Factor) {
   async function select(button: HTMLButtonElement) {
     if (locked) return;
     locked = true;
-    void prepareSound();
+    prepareSound();
     for (const item of buttons) item.setAttribute('aria-disabled', 'true');
 
     const choice = Number(button.dataset.choice) as Factor;
     const result = compareAnswer(choice, answer);
-    const durationScale = result === 'correct' ? correctDurationScale : 1;
-    const notes = columnNotes;
     attempts.push({ selected: choice, correct: result === 'correct' });
     const overflowColumns = Math.max(0, choice - answer);
     const source = button.querySelector<HTMLElement>('.choice-blocks')!;
@@ -270,7 +194,7 @@ function renderQuestion(stage: Factor) {
         boardArea.style.setProperty('--overflow-columns', String(overflowColumns));
       }
       const timing = {
-        duration: reduced.matches ? 0 : 330 * durationScale,
+        duration: reduced.matches ? 0 : 330,
         easing: 'ease-in-out',
       };
       const blockMove = placed.animate([
@@ -297,8 +221,8 @@ function renderQuestion(stage: Factor) {
       app.querySelector('.score strong')!.textContent = String(correct);
       if (!reduced.matches) {
         const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
-        const delays = Array.from({ length: answer }, (_, index) => index * interval * durationScale);
-        const lead = playColumns(notes, delays, audioCheck === 'sine');
+        const delays = Array.from({ length: answer }, (_, index) => index * interval);
+        const lead = playColumns(delays);
         const colorStart = document.timeline.currentTime;
         await Promise.all([...placed.children].map((column, index) => {
           const color = document.createElement('span');
@@ -308,7 +232,7 @@ function renderQuestion(stage: Factor) {
           column.prepend(color);
           const animation = color.animate([{ opacity: 0 }, { opacity: 1 }], {
             delay: lead + delays[index],
-            duration: 100 * durationScale,
+            duration: 100,
             easing: 'ease-out',
             fill: 'backwards',
           });
@@ -322,7 +246,7 @@ function renderQuestion(stage: Factor) {
         await placed.animate([
           { columnGap: 'var(--column-gap)' },
           { columnGap: '0px' },
-        ], { duration: 180 * durationScale, easing: 'ease-in-out', fill: 'forwards' }).finished;
+        ], { duration: 180, easing: 'ease-in-out', fill: 'forwards' }).finished;
         if (currentScreen !== screen) return;
       }
       const mergedColumn = placed.firstElementChild!.getBoundingClientRect();
@@ -331,7 +255,7 @@ function renderQuestion(stage: Factor) {
       board.classList.add('completed');
       board.setAttribute('aria-label', `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
       rainbow.hidden = false;
-      if (!isolatedColumnSound) playSuccess();
+      playSuccess();
       if (!reduced.matches) {
         const bounds = rainbow.getBoundingClientRect();
         const startWidth = mergedColumn.width * answer;
@@ -342,7 +266,7 @@ function renderQuestion(stage: Factor) {
           { transform: 'scale(1.10)', offset: .39 },
           { transform: 'scale(.97)', offset: .68 },
           { transform: 'scale(1)' },
-        ], { duration: 350 * durationScale, easing: 'ease-out' }).finished;
+        ], { duration: 350, easing: 'ease-out' }).finished;
         if (currentScreen !== screen) return;
       }
       choicesPanel.hidden = true;
