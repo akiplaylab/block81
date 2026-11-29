@@ -78,15 +78,27 @@ test('the board, retry, progression, offline play and preview isolation work in 
 
   await t.test('all answer methods share the completed board at every tested size', async () => {
     const cases = [
-      { viewport: { width: 320, height: 568 }, stage: 1, answer: 1, reducedMotion: 'no-preference' },
+      { viewport: { width: 320, height: 568 }, stage: 2, answer: 3, reducedMotion: 'no-preference' },
       { viewport: { width: 568, height: 320 }, stage: 5, answer: 6, reducedMotion: 'no-preference' },
       { viewport: { width: 768, height: 1024 }, stage: 9, answer: 9, reducedMotion: 'no-preference' },
+      { viewport: { width: 1366, height: 768 }, stage: 5, answer: 6, reducedMotion: 'no-preference' },
       { viewport: { width: 1366, height: 768 }, stage: 5, answer: 6, reducedMotion: 'reduce' },
     ];
     for (const { viewport, stage, answer, reducedMotion } of cases) {
       const context = await browser.newContext({ viewport, reducedMotion, hasTouch: viewport.width < 1000 });
       try {
         await context.addInitScript(answer => { Math.random = () => (answer - 0.5) / 9; }, answer);
+        await context.addInitScript(() => {
+          const animate = Element.prototype.animate;
+          window.answerFlights = [];
+          Element.prototype.animate = function (frames, options) {
+            if (this.matches('.number-flyer')) window.answerFlights.push('number');
+            if (this.matches('.correct-placement') && !this.closest('.board').classList.contains('merging')) {
+              window.answerFlights.push('blocks');
+            }
+            return animate.call(this, frames, options);
+          };
+        });
         const page = await context.newPage();
         const area = page.locator('.board-area');
         const rainbow = page.locator('.rainbow-block');
@@ -150,6 +162,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
           });
           await submitCorrect();
           await next.waitFor();
+          assert.deepEqual(await page.evaluate(() => window.answerFlights.splice(0)),
+            reducedMotion === 'reduce' ? [] : [method === 'blocks' ? 'blocks' : 'number']);
           if (reducedMotion === 'reduce') {
             assert.equal(await rainbow.evaluate(block => block.getAnimations().length), 0);
             assert.equal(await page.locator('.completion-burst').count(), 0);
@@ -782,17 +796,12 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const flight = await answerButton(3).evaluate(button => {
           button.click();
           button.click();
-          const flyers = document.querySelectorAll('.number-flyer');
-          const flyer = flyers[0];
           return {
-            count: flyers.length,
-            value: flyer?.textContent ?? null,
+            count: document.querySelectorAll('.number-flyer').length,
             slot: document.querySelector('.unknown').textContent,
           };
         });
-        assert.deepEqual(flight, viewport.width === 768
-          ? { count: 1, value: '3', slot: '?' }
-          : { count: 0, value: null, slot: '3' });
+        assert.deepEqual(flight, { count: 0, slot: '?' });
         if (viewport.width === 768) await page.waitForFunction(() => document.querySelector('.completion-burst'));
         const burst = page.locator('.completion-burst');
         if (viewport.width === 768) {
@@ -1143,7 +1152,6 @@ test('the board, retry, progression, offline play and preview isolation work in 
       const readTimings = () => page.evaluate(() => window.timings.splice(0));
       const expected = [
         ['placed', 231, 0],
-        ['number-flyer', 175, 0],
         ...Array.from({ length: 9 }, (_, index) => ['column-color', 70, 32 + index * 31.5]),
         ['placed', 126, 0],
       ];
@@ -1312,7 +1320,6 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
         assert.deepEqual(await takeTimings(), [
           ['placed', 231, 0],
-          ['number-flyer', 175, 0],
           ...(answer === 1 ? [['placed', 102, 0]] : []),
           ...Array.from({ length: answer }, (_, index) => ['column-color', 70, 32 + index * interval]),
           ...(answer > 1 ? [['placed', 126, 0]] : []),
