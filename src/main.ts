@@ -96,28 +96,33 @@ function stopAnswerSound() {
 }
 
 function playColumns(notes: number[], delays: number[]) {
-  if (!audio || audio.state !== 'running') return;
+  if (!audio || audio.state !== 'running') return 0;
   const context = audio;
   const output = answerSoundOutput(context);
   const timbre = columnTimbre ??= context.createPeriodicWave(
     new Float32Array(6), Float32Array.of(0, 1, .26, .14, .07, .04)
   );
-  const start = context.currentTime;
-  delays.forEach((delay, index) => {
-    const at = start + delay / 1000;
+  const voices = delays.map((_, index) => {
     const frequency = 440 * 2 ** ((notes[index] - 69) / 12);
     const tone = context.createOscillator();
     const volume = context.createGain();
     tone.setPeriodicWave(timbre);
     tone.frequency.value = frequency;
-    volume.gain.setValueAtTime(0, at);
-    volume.gain.linearRampToValueAtTime(.048, at + .006);
-    volume.gain.exponentialRampToValueAtTime(.012, at + .055);
-    volume.gain.exponentialRampToValueAtTime(.0002, at + .23);
     tone.connect(volume).connect(output);
-    tone.start(at);
-    tone.stop(at + .24);
+    return { tone, gain: volume.gain };
   });
+  const leadMs = 32;
+  const start = context.currentTime + leadMs / 1000;
+  voices.forEach(({ tone, gain }, index) => {
+    const at = start + delays[index] / 1000;
+    gain.setValueAtTime(0, at);
+    gain.linearRampToValueAtTime(.072, at + .004);
+    gain.exponentialRampToValueAtTime(.011, at + .023);
+    gain.exponentialRampToValueAtTime(.0002, at + .18);
+    tone.start(at);
+    tone.stop(at + .19);
+  });
+  return leadMs;
 }
 
 function blocks(rows: number, columns: number) {
@@ -262,21 +267,23 @@ function renderQuestion(stage: Factor) {
       if (!reduced.matches) {
         const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
         const delays = Array.from({ length: answer }, (_, index) => index * interval * durationScale);
-        const coloring = [...placed.children].map((column, index) => {
+        const lead = playColumns(notes, delays);
+        const colorStart = document.timeline.currentTime;
+        await Promise.all([...placed.children].map((column, index) => {
           const color = document.createElement('span');
           color.className = 'column-color';
           color.style.backgroundSize = `${answer * 100}% 100%`;
           color.style.backgroundPositionX = answer === 1 ? '0%' : `${index * 100 / (answer - 1)}%`;
           column.prepend(color);
-          return color.animate([{ opacity: 0 }, { opacity: 1 }], {
-            delay: delays[index],
+          const animation = color.animate([{ opacity: 0 }, { opacity: 1 }], {
+            delay: lead + delays[index],
             duration: 100 * durationScale,
             easing: 'ease-out',
             fill: 'backwards',
-          }).finished;
-        });
-        playColumns(notes, delays);
-        await Promise.all(coloring);
+          });
+          if (colorStart !== null) animation.startTime = colorStart;
+          return animation.finished;
+        }));
         if (currentScreen !== screen) return;
       }
       if (answer > 1 && !reduced.matches) {

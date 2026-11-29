@@ -292,7 +292,9 @@ test('the board, retry, progression, offline play and preview isolation work in 
             assert.ok(coloring.gap > 0);
             assert.equal(coloring.moving, false);
             const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
-            assert.deepEqual(coloring.colors.map(color => color.delay), Array.from({ length: answer }, (_, index) => index * interval));
+            const lead = coloring.colors[0].delay;
+            assert.ok(lead === 0 || lead === 32);
+            assert.deepEqual(coloring.colors.map(color => color.delay), Array.from({ length: answer }, (_, index) => lead + index * interval));
             assert.ok(coloring.colors.every(color =>
               color.duration === 100 && color.backgroundSize === `${answer * 100}% 100%` &&
               color.backgroundImage.startsWith('linear-gradient')));
@@ -407,7 +409,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           return animate.call(this, frames, options);
         };
         OscillatorNode.prototype.start = function (at) {
-          window.notes.push({ type: this.type, frequency: this.frequency.value, at });
+          window.notes.push({ type: this.type, frequency: this.frequency.value, at, now: this.context.currentTime });
           return start.call(this, at);
         };
         GainNode.prototype.disconnect = function () {
@@ -467,13 +469,14 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
         assert.deepEqual(await takeTimings(), [
           ['placed', 330 * scale, 0],
-          ...Array.from({ length: answer }, (_, index) => ['column-color', 100 * scale, index * interval * scale]),
+          ...Array.from({ length: answer }, (_, index) => ['column-color', 100 * scale, 32 + index * interval * scale]),
           ...(answer > 1 ? [['placed', 180 * scale, 0]] : []),
           ['rainbow-block', 350 * scale, 0],
         ]);
         const notes = await takeNotes();
         const columnNotes = notes.filter(note => note.type === 'custom');
         assert.deepEqual(columnNotes.map(note => Math.round(69 + 12 * Math.log2(note.frequency / 440))), pitches);
+        assert.ok(columnNotes[0].at - columnNotes[0].now >= .02);
         columnNotes.forEach((note, index) =>
           assert.ok(Math.abs((note.at - columnNotes[0].at) * 1000 - index * interval * scale) < .1));
         assert.deepEqual(notes.filter(note => note.type === 'sine').map(note => Math.round(note.frequency)), [587, 740, 880]);
@@ -500,6 +503,66 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.locator('[data-choice="9"]').click();
       await page.locator('.result').waitFor();
       assert.deepEqual((await takeNotes()).map(note => note.type), ['sine', 'sine', 'sine']);
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test('the rendered column sound has an audible attack for every column', async () => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    try {
+      await page.addInitScript(() => {
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (frames, timing) {
+          const animation = animate.call(this, frames, timing);
+          if (this.classList.contains('placed') && frames[0].transform) animation.finish();
+          return animation;
+        };
+        window.AudioContext = class extends OfflineAudioContext {
+          constructor() {
+            super(1, 24000, 48000);
+            window.columnAudio = this;
+          }
+          get state() { return 'running'; }
+        };
+      });
+      for (const answer of [1, 2, 3, 9]) {
+        for (const [preset, scale] of [['1', 1], ['.85', .85], ['.7', .7]]) {
+          for (const sound of ['major', 'pentatonic', 'repeated']) {
+            await page.goto(origin + previewPaths[1]);
+            await page.evaluate(({ answer, preset, sound }) => {
+              Math.random = () => (answer - .5) / 9;
+              for (const [name, value] of [['speed', preset], ['sound', sound]]) {
+                const select = document.querySelector(`[name="${name}"]`);
+                select.value = value;
+                select.dispatchEvent(new Event('change'));
+              }
+              document.querySelector('[data-stage="3"]').click();
+              document.querySelector(`[data-choice="${answer}"]`).click();
+            }, { answer, preset, sound });
+            await page.waitForFunction(() => document.querySelector('.column-color'));
+            const attacks = await page.evaluate(async ({ answer, scale }) => {
+              const buffer = await window.columnAudio.startRendering();
+              const samples = buffer.getChannelData(0);
+              const rms = (from, to) => {
+                const segment = samples.slice(Math.round(from * 48), Math.round(to * 48));
+                return Math.sqrt(segment.reduce((sum, sample) => sum + sample ** 2, 0) / segment.length);
+              };
+              const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
+              return Array.from({ length: answer }, (_, index) => {
+                const at = 32 + index * interval * scale;
+                return { before: rms(at - 5, at), attack: rms(at + 3, at + 10) };
+              });
+            }, { answer, scale });
+            assert.ok(attacks[0].before < .0001, 'silence before the first note');
+            for (const [index, { before, attack }] of attacks.entries()) {
+              assert.ok(attack > .018 && attack > before * 1.8,
+                `${answer} columns, ${preset}, ${sound}, note ${index + 1}: ${before} → ${attack}`);
+            }
+          }
+        }
+      }
     } finally {
       await page.close();
     }
