@@ -124,6 +124,8 @@ function renderQuestion(stage: Factor) {
     const result = compareAnswer(choice, answer);
     attempts.push({ selected: choice, correct: result === 'correct' });
     const overflowColumns = Math.max(0, choice - answer);
+    const cascade = result === 'correct' && answer > 1 && !reduced.matches;
+    const landingOffset = 'translateY(-8px)';
     const source = button.querySelector<HTMLElement>('.choice-blocks')!;
     const placed = source.cloneNode(true) as HTMLElement;
     placed.className = 'placed solid';
@@ -149,7 +151,7 @@ function renderQuestion(stage: Factor) {
       };
       const blockMove = placed.animate([
         { transform: toBoard ? sourceTransform : 'none' },
-        { transform: toBoard ? 'none' : sourceTransform },
+        { transform: toBoard ? (cascade ? landingOffset : 'none') : sourceTransform },
       ], { ...timing, fill: toBoard ? 'none' : 'forwards' });
       if (overflowColumns === 0) {
         await blockMove.finished;
@@ -169,6 +171,15 @@ function renderQuestion(stage: Factor) {
       correct++;
       app.querySelector('.unknown')!.textContent = String(answer);
       app.querySelector('.score strong')!.textContent = String(correct);
+      if (cascade && !reduced.matches) {
+        const interval = Math.min(52, 200 / (answer - 1));
+        await Promise.all([...placed.children].map((column, index) => column.animate([
+          { transform: landingOffset },
+          { transform: 'translateY(0) scaleY(.96)', offset: .62 },
+          { transform: 'translateY(0) scaleY(1)' },
+        ], { delay: index * interval, duration: 150, easing: 'ease-out', fill: 'backwards' }).finished));
+        if (currentScreen !== screen) return;
+      }
       if (!reduced.matches) {
         await placed.animate([
           { filter: 'brightness(1)' },

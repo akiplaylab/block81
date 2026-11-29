@@ -274,7 +274,43 @@ test('the board, retry, progression, offline play and preview isolation work in 
               element.getBoundingClientRect().top - document.querySelector('.board').getBoundingClientRect().bottom < 8));
           }
           await choose(answer);
+          if (viewport.width === 768 && [1, 2, 4, 9].includes(answer)) {
+            if (answer === 1) {
+              await page.waitForFunction(() => document.querySelector('.placed')?.getAnimations()
+                .some(animation => animation.effect.getKeyframes().some(frame => frame.filter)));
+              assert.equal(await board.locator('.placed .column').evaluate(column => column.getAnimations().length), 0);
+            } else {
+              const timing = await page.waitForFunction(() => {
+                const columns = [...document.querySelectorAll('.placed .column')];
+                const animations = columns.map(column => column.getAnimations()[0]);
+                if (animations.length === 0 || animations.some(animation => !animation)) return false;
+                return animations.map(animation => {
+                  const { delay, endTime } = animation.effect.getComputedTiming();
+                  return { delay, endTime };
+                });
+              }).then(handle => handle.jsonValue());
+              assert.equal(timing.length, answer);
+              assert.equal(timing[0].delay, 0);
+              assert.ok(timing.every(({ delay }, index) => index === 0 || delay > timing[index - 1].delay));
+              assert.ok(timing.at(-1).endTime >= 200 && timing.at(-1).endTime <= 400);
+            }
+          }
           await checkCompletion(stage, answer);
+        }
+
+        if (viewport.width === 768) {
+          await page.locator('.home-button').click();
+          await page.evaluate(() => { Math.random = () => 3.5 / 9; });
+          const previousCount = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).length, historyKey);
+          await page.locator('[data-stage="3"]').click();
+          await answerButton(4).evaluate(button => { button.click(); button.click(); });
+          await page.waitForFunction(() => document.querySelector('.placed .column')?.getAnimations().length);
+          assert.equal(await score.textContent(), '1');
+          await page.locator('.home-button').evaluate(button => button.click());
+          await page.locator('[data-stage="3"]').click();
+          assert.equal(await score.textContent(), '0');
+          assert.equal(await page.locator('.result').isVisible(), false);
+          assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).length, historyKey), previousCount + 1);
         }
 
         if (viewport.width !== 320) return;
