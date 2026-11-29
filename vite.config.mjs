@@ -27,13 +27,12 @@ export default defineConfig(({ mode }) => ({
         .map(entry => join(entry.parentPath, entry.name).slice(directory.length + 1).replaceAll('\\', '/'))
         .sort();
       const worker = await readFile(new URL('./src/sw.js', import.meta.url), 'utf8');
-      const hash = createHash('sha256').update(worker);
-      for (const path of paths) {
-        hash.update(path).update(await readFile(join(directory, path)));
-      }
-      const version = hash.digest('hex').slice(0, 16);
+      const files = await Promise.all(paths.map(async path =>
+        [path, createHash('sha256').update(await readFile(join(directory, path))).digest('hex')]));
+      const manifest = JSON.stringify(files);
+      const version = createHash('sha256').update(worker).update(manifest).digest('hex');
       await writeFile(join(directory, 'sw.js'),
-        `const files = ${JSON.stringify(paths)};\nconst version = ${JSON.stringify(version)};\n${worker}`);
+        `const files = ${manifest};\nconst version = ${JSON.stringify(version)};\n${worker}`);
     },
   }],
 }));
