@@ -1,4 +1,5 @@
 import { compareAnswer, factors, makeQuestion, type Factor } from './game';
+import { initializeOffline } from './offline';
 import { initializeSettings } from './settings';
 import { saveMultiplicationCompletion, type Attempt } from './storage';
 import './style.css';
@@ -318,5 +319,5 @@ function renderQuestion(stage: Factor) {
 
 renderHome();
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(console.error);
+  initializeOffline(base);
 }

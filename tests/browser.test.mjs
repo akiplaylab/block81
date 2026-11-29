@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname } from 'node:path';
 import test from 'node:test';
@@ -17,23 +18,43 @@ const mime = {
 const productionPath = '/block81/';
 const previewPaths = ['/block81/test/pr-3/', '/block81/test/pr-4/'];
 const paths = [...previewPaths, productionPath];
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 test('the board, retry, progression, offline play and preview isolation work in Chromium', async t => {
   let updatedPreview = false;
   let closedPreview = false;
+  let offline = false;
+  let corruptIcon = false;
+  let update;
+  let interruptUpdate = false;
+  let interruptedUpdates = 0;
   const server = createServer(async (request, response) => {
+    if (offline) return response.destroy();
     const pathname = new URL(request.url, 'http://localhost').pathname;
     const mount = paths.find(path => pathname.startsWith(path));
     if (mount && !(mount === previewPaths[0] && closedPreview)) {
       const path = pathname.slice(mount.length) || 'index.html';
       if (/^(?:assets\/)?[\w.-]+$/.test(path)) {
         const folder = mount === productionPath ? 'dist' : `preview${mount.slice(0, -1)}`;
-        const data = await readFile(new URL(`../${folder}/${path}`, import.meta.url)).catch(() => undefined);
+        const data = (mount === productionPath && update?.get(path)) ||
+          await readFile(new URL(`../${folder}/${path}`, import.meta.url)).catch(() => undefined);
         if (data) {
-          response.writeHead(200, { 'Content-Type': mime[extname(path)] ?? 'application/octet-stream' });
-          response.end(mount === previewPaths[0] && path === 'index.html' && updatedPreview
-            ? data.toString().replace('1234567', 'fedcba9')
-            : data);
+          if (mount === productionPath && path === 'icon-512.png' && interruptUpdate) {
+            interruptedUpdates++;
+            offline = true;
+            return response.destroy();
+          }
+          response.writeHead(200, {
+            'Content-Type': mime[extname(path)] ?? 'application/octet-stream',
+            'Cache-Control': 'no-store',
+          });
+          if (mount === productionPath && path === 'icon-512.png' && corruptIcon) {
+            return response.end('incomplete');
+          }
+          if (mount === previewPaths[0] && path === 'index.html' && updatedPreview) {
+            return response.end(data.toString().replace('1234567', 'fedcba9'));
+          }
+          response.end(data);
           return;
         }
       }
@@ -48,6 +69,186 @@ test('the board, retry, progression, offline play and preview isolation work in 
     executablePath: process.env.BLOCK81_CHROME || (existsSync(chromeOnWindows) ? chromeOnWindows : undefined),
   });
   t.after(() => browser.close());
+
+  async function waitForReady(page) {
+    await page.locator('#settings-open').click();
+    await page.locator('#offline-ready').waitFor();
+    await page.locator('#settings-close').click();
+  }
+
+  await t.test('first offline launch from a fresh profile supports every stage and setting', async () => {
+    const context = await browser.newContext({ reducedMotion: 'reduce' });
+    try {
+      await context.addInitScript(() => {
+        Math.random = () => 0;
+        window.notes = 0;
+        const start = OscillatorNode.prototype.start;
+        OscillatorNode.prototype.start = function (...args) {
+          start.apply(this, args);
+          window.notes++;
+        };
+      });
+      const initial = await context.newPage();
+      const url = origin + productionPath;
+      await initial.goto(url);
+      await waitForReady(initial);
+      await initial.close();
+      offline = true;
+      await context.setOffline(true);
+      const page = await context.newPage();
+      const session = await context.newCDPSession(page);
+      await session.send('Network.enable');
+      await session.send('Network.setCacheDisabled', { cacheDisabled: true });
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      page.on('requestfailed', request => errors.push(request.url()));
+      page.on('response', response => {
+        if (response.status() >= 400) errors.push(response.url());
+      });
+      const response = await page.goto(url);
+      assert.ok(response.fromServiceWorker());
+      await waitForReady(page);
+      const dist = new URL('../dist/', import.meta.url);
+      for (const path of (await readdir(dist, { recursive: true })).filter(path => extname(path) && path !== 'sw.js')) {
+        const name = path.replaceAll('\\', '/');
+        const actual = await page.evaluate(async name => {
+          const response = await fetch(name, { cache: 'no-store' });
+          if (!response.ok) throw new Error(`${name}: ${response.status}`);
+          const bytes = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
+          return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+        }, name);
+        assert.equal(actual, digest(await readFile(new URL(name, dist))), name);
+      }
+
+      await page.locator('#settings-open').click();
+      for (const speed of ['quicker', 'normal', 'fast']) {
+        const option = page.locator(`input[value="${speed}"]`);
+        await option.check();
+        assert.ok(await option.isChecked());
+      }
+      await page.locator('#settings-close').click();
+      for (let stage = 1; stage <= 9; stage++) {
+        await page.locator(`[data-stage="${stage}"]`).click();
+        if (stage === 1) {
+          await page.locator('[data-choice="2"]').click();
+          await page.getByText('おおい', { exact: false }).first().waitFor();
+          await page.locator('[data-choice="1"]:not([aria-disabled])').waitFor();
+        }
+        await page.locator('[data-choice="1"]').click();
+        await page.locator('.rainbow-block').waitFor();
+        await page.locator('.result').waitFor();
+        await page.locator('.next').click();
+        await page.locator('.home-button').click();
+      }
+      assert.ok(await page.evaluate(() => window.notes > 0));
+      await page.locator('#settings-open').click();
+      await page.locator('#sound').click();
+      await page.reload();
+      await page.locator('#settings-open').click();
+      assert.equal(await page.locator('#sound').getAttribute('aria-pressed'), 'false');
+      assert.ok(await page.locator('input[value="fast"]').isChecked());
+      await page.locator('#reset-open').click();
+      await page.locator('#reset-confirm').click();
+      assert.equal(await page.locator('#sound').getAttribute('aria-pressed'), 'true');
+      assert.ok(await page.locator('input[value="normal"]').isChecked());
+      const records = await page.evaluate(() => Array.from({ length: 9 }, (_, index) =>
+        JSON.parse(localStorage.getItem(`block81.multiplication.stage${index + 1}.history`))));
+      records.forEach(([record], index) => {
+        assert.equal(record.first, index + 1);
+        assert.equal(record.attemptCount, index === 0 ? 2 : 1);
+        assert.equal(record.attempts.at(-1).correct, true);
+      });
+      assert.deepEqual(errors, []);
+    } finally {
+      offline = false;
+      await context.close();
+    }
+  });
+
+  await t.test('an invalid first response stays unready and installation retries on reconnect', async () => {
+    const context = await browser.newContext();
+    try {
+      corruptIcon = true;
+      const page = await context.newPage();
+      await page.addInitScript(() => {
+        const register = navigator.serviceWorker.register.bind(navigator.serviceWorker);
+        navigator.serviceWorker.register = async (...args) => {
+          const registration = await register(...args);
+          const worker = registration.installing;
+          const track = () => { window.installState = worker.state; };
+          worker?.addEventListener('statechange', track);
+          if (worker) track();
+          return registration;
+        };
+      });
+      await page.goto(origin + productionPath);
+      await page.waitForFunction(() => window.installState === 'redundant');
+      await page.locator('#settings-open').click();
+      assert.equal(await page.locator('#offline-ready').isVisible(), false);
+      assert.equal(await page.evaluate(() => navigator.serviceWorker.controller), null);
+      await context.setOffline(true);
+      corruptIcon = false;
+      await context.setOffline(false);
+      await page.locator('#offline-ready').waitFor();
+    } finally {
+      corruptIcon = false;
+      await context.close();
+    }
+  });
+
+  await t.test('an interrupted update keeps the verified version and the current round', async () => {
+    const context = await browser.newContext({ reducedMotion: 'reduce' });
+    try {
+      await context.addInitScript(() => { Math.random = () => 0; });
+      const page = await context.newPage();
+      const url = origin + productionPath;
+      await page.goto(url);
+      await waitForReady(page);
+      await page.locator('[data-stage="3"]').click();
+      const html = await readFile(new URL('../dist/index.html', import.meta.url));
+      const nextHtml = html.toString().replace('</head>', '<meta name="test-revision" content="2"></head>');
+      const worker = await readFile(new URL('../dist/sw.js', import.meta.url), 'utf8');
+      update = new Map([
+        ['index.html', nextHtml],
+        ['sw.js', worker.replace(digest(html), digest(nextHtml))
+          .replace(/const version = "[a-f0-9]+";/, `const version = "${digest(nextHtml)}";`)],
+      ]);
+      interruptUpdate = true;
+      await page.evaluate(async () => {
+        const registration = await navigator.serviceWorker.ready;
+        registration.addEventListener('updatefound', () => {
+          const worker = registration.installing;
+          worker.addEventListener('statechange', () => { window.updateState = worker.state; });
+        });
+        await registration.update();
+      });
+      await page.waitForFunction(() => window.updateState === 'redundant');
+      assert.ok(interruptedUpdates > 0);
+      await page.locator('[data-choice="1"]').click();
+      await page.locator('.result').waitFor();
+      await page.reload();
+      assert.equal(await page.locator('meta[name="test-revision"]').count(), 0);
+      await waitForReady(page);
+      interruptUpdate = false;
+      offline = false;
+      await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
+      await page.waitForFunction(async () => Boolean((await navigator.serviceWorker.ready).waiting));
+      await page.reload();
+      assert.equal(await page.locator('meta[name="test-revision"]').count(), 0);
+      await page.close();
+      const nextPage = await context.newPage();
+      await nextPage.goto(url);
+      await nextPage.locator('meta[name="test-revision"]').waitFor({ state: 'attached' });
+      await waitForReady(nextPage);
+      assert.equal(await nextPage.evaluate(() =>
+        JSON.parse(localStorage.getItem('block81.multiplication.stage3.history')).length), 1);
+    } finally {
+      interruptUpdate = false;
+      offline = false;
+      update = undefined;
+      await context.close();
+    }
+  });
 
   for (const viewport of [{ width: 320, height: 568 }, { width: 568, height: 320 }, { width: 768, height: 1024 }, { width: 1024, height: 768 }, { width: 1366, height: 768 }]) {
     await t.test(`${viewport.width} × ${viewport.height}`, async () => {
@@ -406,7 +607,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await context.setOffline(false);
         updatedPreview = true;
         await preview.reload();
-        assert.match(await preview.locator('.test-banner').innerText(), /^TEST · PR #3 · fedcba9$/);
+        assert.match(await preview.locator('.test-banner').innerText(), /^TEST · PR #3 · 1234567$/);
         closedPreview = true;
         assert.equal((await preview.reload()).status(), 404);
       } finally {
