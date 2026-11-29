@@ -177,7 +177,7 @@ function renderHome(moveFocus = false) {
       <div class="stage-picker">
         <h2 id="stage-label">どの だんで あそぶ？</h2>
         <div class="stages" role="group" aria-labelledby="stage-label">
-          ${factors.map(stage => `<button type="button" data-stage="${stage}" aria-label="${stage} のだん"><strong>${stage}</strong><span class="stage-blocks solid" aria-hidden="true">${blocks(stage, 3)}</span></button>`).join('')}
+          ${factors.map(stage => `<button type="button" data-stage="${stage}" aria-label="${stage} のだん"><strong>${stage}</strong><span class="stage-blocks solid" aria-hidden="true">${blocks(1, stage)}</span></button>`).join('')}
         </div>
       </div>
       <button type="button" class="random-play utility">ランダム</button>
