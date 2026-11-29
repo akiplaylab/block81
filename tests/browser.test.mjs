@@ -353,8 +353,22 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.deepEqual(await page.locator('.choices').boundingBox(), choicesRect);
         await page.locator('[data-choice="4"]:not([aria-disabled])').waitFor();
         assert.deepEqual(await page.locator('.choices').boundingBox(), choicesRect);
-        await answerButton(3).evaluate(button => { button.click(); button.click(); });
+        const flight = await answerButton(3).evaluate(button => {
+          button.click();
+          button.click();
+          const flyers = document.querySelectorAll('.number-flyer');
+          const flyer = flyers[0];
+          return {
+            count: flyers.length,
+            value: flyer?.textContent ?? null,
+            slot: document.querySelector('.unknown').textContent,
+          };
+        });
+        assert.deepEqual(flight, viewport.width === 768
+          ? { count: 1, value: '3', slot: '?' }
+          : { count: 0, value: null, slot: '3' });
         await checkCompletion(3, 3);
+        assert.equal(await page.locator('.number-flyer').count(), 0);
         const historyKey = 'block81.multiplication.stage3.history';
         const [completion] = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), historyKey);
         const { elapsedMs, completedAt, ...record } = completion;
@@ -670,6 +684,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       const readTimings = () => page.evaluate(() => window.timings.splice(0));
       const expected = factor => [
         ['placed', 330 * factor, 0],
+        ['number-flyer', 250 * factor, 0],
         ...Array.from({ length: 9 }, (_, index) => ['column-color', 100 * factor, 32 + index * (45 * factor)]),
         ['placed', 180 * factor, 0],
         ['rainbow-block', 350 * factor, 0],
@@ -834,6 +849,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const interval = answer === 1 ? 0 : Math.min(75, 360 / (answer - 1));
         assert.deepEqual(await takeTimings(), [
           ['placed', 330, 0],
+          ['number-flyer', 250, 0],
           ...Array.from({ length: answer }, (_, index) => ['column-color', 100, 32 + index * interval]),
           ...(answer > 1 ? [['placed', 180, 0]] : []),
           ['rainbow-block', 350, 0],
