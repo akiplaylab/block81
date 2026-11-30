@@ -1,3 +1,4 @@
+import { columnAudioLeadMs, initializeAudio } from './audio';
 import { compareAnswer, factors, makeQuestion, type Factor } from './game';
 import { initializeOffline } from './offline';
 import { initializeSettings } from './settings';
@@ -6,21 +7,12 @@ import './style.css';
 
 const app = document.querySelector<HTMLElement>('#app')!;
 const base = import.meta.env.BASE_URL;
-const columnNotes = [60, 62, 64, 67, 69, 72, 74, 76, 79];
-const columnAudioLeadMs = 32;
-const completionNotes = [523.25, 659.25, 783.99, 1046.5];
 let correct = 0;
 let screen = 0;
 let reflectAnswerMethod: (() => void) | undefined;
 let handleAnswerKey: ((event: KeyboardEvent) => void) | undefined;
-let audio: AudioContext | undefined;
-let answerSound: GainNode | undefined;
-let columnTimbre: PeriodicWave | undefined;
-const answerTones = new Set<OscillatorNode>();
-const settings = initializeSettings(base, enabled => {
-  if (enabled) prepareSound();
-  else stopAnswerSound();
-}, () => reflectAnswerMethod?.());
+const audio: ReturnType<typeof initializeAudio> = initializeAudio(() => settings.soundEnabled);
+const settings = initializeSettings(base, audio.settingsChanged, () => reflectAnswerMethod?.());
 
 document.addEventListener('keydown', event => handleAnswerKey?.(event));
 for (const preview of document.querySelectorAll<HTMLElement>('[data-preview-columns]')) {
@@ -36,85 +28,6 @@ if (CSS.supports('-webkit-touch-callout', 'none')) {
   document.addEventListener('gesturestart', preventPlayDefault, { passive: false });
   document.addEventListener('gesturechange', preventPlayDefault, { passive: false });
 }
-function prepareSound() {
-  if (!settings.soundEnabled) return;
-  try {
-    audio ??= new AudioContext();
-    if (audio.state === 'suspended') void audio.resume().catch(() => undefined);
-  } catch {
-    return;
-  }
-}
-
-function playFeedbackNotes(notes: readonly number[], spacing: number, peak: number) {
-  if (!settings.soundEnabled || !audio || audio.state !== 'running') return;
-  const context = audio;
-  const output = answerSoundOutput(context);
-  const start = context.currentTime;
-  notes.forEach((frequency, index) => {
-    const at = start + index * spacing;
-    const tone = context.createOscillator();
-    const volume = context.createGain();
-    tone.frequency.value = frequency;
-    volume.gain.setValueAtTime(.00024, at);
-    volume.gain.exponentialRampToValueAtTime(peak, at + .012);
-    volume.gain.exponentialRampToValueAtTime(.00024, at + .14);
-    tone.connect(volume).connect(output);
-    trackTone(tone);
-    tone.start(at);
-    tone.stop(at + 0.15);
-  });
-}
-
-function answerSoundOutput(context: AudioContext) {
-  if (!answerSound) {
-    answerSound = context.createGain();
-    answerSound.connect(context.destination);
-  }
-  return answerSound;
-}
-
-function stopAnswerSound() {
-  answerSound?.disconnect();
-  answerSound = undefined;
-  for (const tone of answerTones) tone.stop();
-  answerTones.clear();
-}
-
-function trackTone(tone: OscillatorNode) {
-  answerTones.add(tone);
-  tone.onended = () => { answerTones.delete(tone); };
-}
-
-function playColumns(delays: number[]) {
-  if (!settings.soundEnabled || !audio || audio.state !== 'running') return;
-  const context = audio;
-  const output = answerSoundOutput(context);
-  const timbre = columnTimbre ??= context.createPeriodicWave(
-    new Float32Array(6), Float32Array.of(0, 1, .26, .14, .07, .04)
-  );
-  const voices = delays.map((_, index) => {
-    const frequency = 440 * 2 ** ((columnNotes[index] - 69) / 12);
-    const tone = context.createOscillator();
-    const volume = context.createGain();
-    tone.setPeriodicWave(timbre);
-    tone.frequency.value = frequency;
-    tone.connect(volume).connect(output);
-    return { tone, gain: volume.gain };
-  });
-  const start = context.currentTime + columnAudioLeadMs / 1000;
-  voices.forEach(({ tone, gain }, index) => {
-    const at = start + delays[index] / 1000;
-    gain.setValueAtTime(0, at);
-    gain.linearRampToValueAtTime(.072, at + .004);
-    gain.exponentialRampToValueAtTime(.011, at + .023);
-    gain.exponentialRampToValueAtTime(.0002, at + .18);
-    trackTone(tone);
-    tone.start(at);
-    tone.stop(at + .19);
-  });
-}
-
 function blocks(rows: number, columns: number) {
   return Array.from({ length: columns }, () =>
     `<span class="column">${'<span class="tile"></span>'.repeat(rows)}</span>`
@@ -199,7 +112,7 @@ function burstCompletion(target: HTMLElement, spread?: 'around') {
 function renderHome(moveFocus = false) {
   reflectAnswerMethod = undefined;
   handleAnswerKey = undefined;
-  stopAnswerSound();
+  audio.cancel();
   screen++;
   document.body.classList.remove('playing');
   app.innerHTML = `
@@ -228,7 +141,7 @@ function renderHome(moveFocus = false) {
 }
 
 function renderQuestion(selectedStage: Factor) {
-  stopAnswerSound();
+  audio.cancel();
   const currentScreen = ++screen;
   document.body.classList.add('playing');
   const question = makeQuestion(selectedStage);
@@ -391,13 +304,13 @@ function renderQuestion(selectedStage: Factor) {
     ], { duration, easing: 'ease-in-out', fill: 'forwards' });
   }
 
-  async function mergePlacedBlocks(placed: HTMLElement) {
+  async function mergePlacedBlocks(placed: HTMLElement, soundAnswer: number) {
     if (reduced.matches) return;
     const interval = answer === 1 ? 0 : Math.min(52.5, 252 / (answer - 1));
     const delays = Array.from({ length: answer }, (_, index) => index * interval);
     const colorDuration = 70;
     const singleColumnMerge = answer === 1 ? animateMerge(placed, columnAudioLeadMs + colorDuration) : undefined;
-    playColumns(delays);
+    audio.playColumns(soundAnswer, delays);
     const colorStart = document.timeline.currentTime;
     if (singleColumnMerge && colorStart !== null) singleColumnMerge.startTime = colorStart;
     await Promise.all([
@@ -421,14 +334,14 @@ function renderQuestion(selectedStage: Factor) {
     if (currentScreen === screen && answer > 1 && !reduced.matches) await animateMerge(placed, 126).finished;
   }
 
-  function showCompletion(placed?: HTMLElement) {
+  function showCompletion(soundAnswer: number, placed?: HTMLElement) {
     if (placed) {
       placed.remove();
       board.classList.remove('merging');
       board.setAttribute('aria-label', `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
     }
     setCompletedLayout(true);
-    playFeedbackNotes(completionNotes, .06, .108);
+    audio.playCompletion(soundAnswer);
     if (reduced.matches) return;
     if (placed) {
       burstCompletion(rainbow);
@@ -443,10 +356,10 @@ function renderQuestion(selectedStage: Factor) {
     if (locked || !next.hidden || settings.open) return;
     if (clearTrial) {
       clearTrial();
-      stopAnswerSound();
+      audio.cancel();
     }
     locked = true;
-    prepareSound();
+    const soundAnswer = audio.beginAnswer();
     for (const item of controls) item.setAttribute('aria-disabled', 'true');
 
     const result = compareAnswer(choice, answer);
@@ -462,9 +375,9 @@ function renderQuestion(selectedStage: Factor) {
       saveMultiplicationCompletion(base, question, attempts, startedAt);
       correct++;
       game.querySelector('.score strong')!.textContent = String(correct);
-      if (placement) await mergePlacedBlocks(placement.placed);
+      if (placement) await mergePlacedBlocks(placement.placed, soundAnswer);
       if (currentScreen !== screen) return;
-      showCompletion(placement?.placed);
+      showCompletion(soundAnswer, placement?.placed);
       locked = false;
       if (!settings.open) next.focus({ preventScroll: true });
       return;
@@ -472,7 +385,7 @@ function renderQuestion(selectedStage: Factor) {
 
     placement?.placed.classList.add('trial');
     status.textContent = result === 'short' ? 'ちょっと たりないね' : 'ちょっと おおいね';
-    playFeedbackNotes([440, 329.63], .08, .0576);
+    audio.playWrongAnswer(soundAnswer);
     const shake = reduced.matches ? undefined : button.animate([
       { translate: '0' }, { translate: '-5px' }, { translate: '5px' },
       { translate: '-5px' }, { translate: '5px' }, { translate: '0' },

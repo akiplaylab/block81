@@ -65,8 +65,10 @@ export function initializeSettings(
     confirmation.showModal();
   };
   confirmation.querySelector<HTMLButtonElement>('#reset-confirm')!.onclick = () => {
+    const soundWasOff = !soundEnabled;
     soundEnabled = true;
     answerMethod = 'blocks';
+    if (soundWasOff) onSoundChange(soundEnabled);
     reflect();
     save();
     onAnswerMethodChange();

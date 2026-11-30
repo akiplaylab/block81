@@ -1146,6 +1146,47 @@ test('the board, retry, progression, offline play and preview isolation work in 
     }
   });
 
+  await t.test('leaving during answer animation drops its audio and the next keyboard answer plays', async () => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    try {
+      await page.addInitScript(() => {
+        Math.random = () => .5;
+        const start = OscillatorNode.prototype.start;
+        window.noteStarts = 0;
+        OscillatorNode.prototype.start = function (at) {
+          window.noteStarts++;
+          return start.call(this, at);
+        };
+        const animate = Element.prototype.animate;
+        window.leaveOnPlacement = true;
+        Element.prototype.animate = function (frames, options) {
+          const animation = animate.call(this, frames, options);
+          if (this.classList.contains('placed') && window.leaveOnPlacement) {
+            window.leaveOnPlacement = false;
+            window.dispatchEvent(new PageTransitionEvent('pagehide'));
+            window.dispatchEvent(new PageTransitionEvent('pageshow'));
+          }
+          return animation;
+        };
+      });
+      await page.goto(origin + productionPath);
+      await page.locator('[data-stage="3"]').click();
+      await page.locator('[data-choice="5"]').click();
+      await page.locator('.result').waitFor();
+      assert.equal(await page.evaluate(() => window.noteStarts), 0);
+      await page.locator('.next').click();
+      await page.locator('#settings-open').click();
+      await page.locator('[name="answer-method"][value="input"]').check();
+      await page.locator('#settings-close').click();
+      await page.keyboard.press('5');
+      await page.locator('.result').waitFor();
+      assert.equal(await page.evaluate(() => window.noteStarts), 4);
+    } finally {
+      await page.close();
+    }
+  });
+
   await t.test('fixed gloss and pentatonic column sounds work in gameplay and offline', async () => {
     const page = await browser.newPage({ viewport: { width: 320, height: 568 } });
     page.setDefaultTimeout(10_000);
@@ -1154,6 +1195,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const animate = Element.prototype.animate;
         const start = OscillatorNode.prototype.start;
         const disconnect = GainNode.prototype.disconnect;
+        const connect = GainNode.prototype.connect;
+        const answerOutputs = new WeakSet();
         window.animationTimings = [];
         window.notes = [];
         window.disconnectedAudio = 0;
@@ -1165,8 +1208,12 @@ test('the board, retry, progression, offline play and preview isolation work in 
           window.notes.push({ type: this.type, frequency: this.frequency.value, at, now: this.context.currentTime });
           return start.call(this, at);
         };
+        GainNode.prototype.connect = function (destination) {
+          if (destination === this.context.destination) answerOutputs.add(this);
+          return connect.call(this, destination);
+        };
         GainNode.prototype.disconnect = function () {
-          window.disconnectedAudio++;
+          if (answerOutputs.has(this)) window.disconnectedAudio++;
           return disconnect.call(this);
         };
       });
