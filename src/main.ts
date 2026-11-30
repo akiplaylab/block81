@@ -121,8 +121,8 @@ function renderHome(moveFocus = false) {
         <span aria-hidden="true">ブ</span><span aria-hidden="true">ロ</span><span aria-hidden="true">ッ</span><span aria-hidden="true">ク</span><strong aria-hidden="true">81</strong>
       </h1>
       <div class="brand-example">
-        <p class="equation"><span>2</span> <span>×</span> <span class="unknown">?</span> <span>=</span> <span>6</span></p>
-        <div class="brand-blocks" role="img" aria-label="たてに 2 こずつ、よこに 3 れつの ブロック。6 こ">${blocks(2, 3)}</div>
+        <p class="equation"><span>2</span> <span>×</span> <span class="unknown">?</span> <span>=</span> <span>10</span></p>
+        <div class="brand-blocks" role="img" aria-label="たてに 2 こずつ、よこに 5 れつの ます。10 こ">${blocks(2, 5)}</div>
       </div>
       <div class="stage-picker">
         <h2 id="stage-label">どの だんで あそぶ？</h2>
