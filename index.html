@@ -78,6 +78,14 @@
         <button id="reset-confirm" class="utility" type="submit">はい</button>
       </form>
     </dialog>
+    <dialog id="stage-picker" class="settings-dialog" aria-labelledby="stage-title">
+      <h2 id="stage-title">どの だんで あそぶ？</h2>
+      <div class="stages" role="group" aria-labelledby="stage-title"></div>
+      <form method="dialog" class="stage-actions">
+        <button class="utility" type="submit">とじる</button>
+        <button id="play-selected" class="primary" type="button">あそぶ</button>
+      </form>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
