@@ -550,22 +550,22 @@ main { position: relative; }
 }
 .tile { display: block; width: var(--cell); height: var(--cell); }
 .tile + .tile { border-top: 1px solid #21376233; }
-:is(.board, .brand-blocks, .preview-board, .preview-blocks, .choice-blocks):where(:not(.solid, .division-slots)) > .column {
+:is(.board, .brand-blocks, .preview-board, .preview-blocks, .choice-blocks):where(:not(.solid, .division-slots, .division-supply)) > .column {
   background: #deebf9;
   box-shadow: inset 0 2px 4px #587bae40;
 }
-:is(.board, .brand-blocks, .preview-board, .preview-blocks, .choice-blocks):not(.solid, .division-slots) > .column::after {
+:is(.board, .brand-blocks, .preview-board, .preview-blocks, .choice-blocks):not(.solid, .division-slots, .division-supply) > .column::after {
   content: "";
   position: absolute;
   inset: 0;
   border: 1px dashed #6b8bb6;
   border-radius: inherit;
 }
-.solid .column, .column.division-piece {
+.solid .column, .division-supply .tile, .division-piece {
   background: linear-gradient(150deg, var(--light), var(--mid) 48%, var(--dark));
   box-shadow: inset 0 0 0 1px var(--edge), inset 0 2px 1px #ffffff85, inset 0 -3px 0 #63377721, 0 2px 4px #51699b36;
 }
-.solid .column::before, .column.division-piece::before {
+.solid .column::before, .division-supply .tile::before, .division-piece::before {
   content: "";
   position: absolute;
   inset: calc(var(--cell) * .12) auto auto calc(var(--cell) * .13);
@@ -598,18 +598,19 @@ main { position: relative; }
   --edge: #1678d5;
 }
 .home .equation .first { color: inherit; }
-.division-slots > .column:not(.filled-slot) { background: #d6eaff; }
-.division-slots > .column:not(.filled-slot)::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 1px solid #50789f;
-  border-radius: inherit;
-  pointer-events: none;
+.division-supply .tile, .division-slots > .column > .tile {
+  position: relative;
+  border: 0;
+  border-radius: max(1px, calc(var(--cell) * .18));
 }
-.division-slots > .column > .tile + .tile { border-color: #7599bc; }
-.division-slots > .column:has(> .division-piece) { overflow: visible; z-index: 3; }
-.division-slots > .column > .division-piece { position: absolute; inset: 0; z-index: 1; transform-origin: top left; }
+.division-slots > .column > .tile {
+  background: #d6eaff;
+  box-shadow: inset 0 0 0 1px #50789f;
+}
+.division-slots > .column:has(.division-piece) { overflow: visible; z-index: 3; }
+.division-piece { position: absolute; inset: 0; z-index: 1; border-radius: inherit; transform-origin: top left; }
+.tile:not(.filled-slot) > .division-piece { z-index: 2; }
+.division-slots > .column > .filled-slot { background: none; box-shadow: none; }
 .game.division-completed {
   align-content: safe end;
   padding-bottom: calc(max(12px, env(safe-area-inset-bottom)) + min(var(--division-bottom-room, 0px), 32dvh));

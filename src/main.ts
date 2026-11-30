@@ -75,12 +75,12 @@ function blockDescription(operation: Operation, rows: number, columns: number) {
   return `たてに ${rows} こずつ、よこに ${columns} れつの ${kind}。${rows * columns} こ`;
 }
 
-function flyColumn(column: HTMLElement, from: DOMRect, duration: number) {
-  const to = column.getBoundingClientRect();
-  return column.animate([
+function flyDivisionPiece(piece: HTMLElement, from: DOMRect) {
+  const to = piece.getBoundingClientRect();
+  return piece.animate([
     { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` },
     { transform: 'none' },
-  ], { duration, easing: 'ease-in-out' }).finished;
+  ], { duration: 170, easing: 'ease-in-out' }).finished;
 }
 
 async function flyAnswerNumber(source: HTMLElement, destination: HTMLElement) {
@@ -208,7 +208,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       <h1 class="equation" tabindex="-1" aria-live="polite" aria-atomic="true">${equationMarkup(operation, stage, product)}</h1>
       <div class="reward">
         <div class="board-area">
-          <div class="board${division ? ' solid blue-blocks' : ''}" role="img" aria-label="${blockDescription(operation, stage, answer)}" style="--rows:${stage}; --columns:${answer}; --digits:${String(product).length}">
+          <div class="board${division ? ' division-supply blue-blocks' : ''}" role="img" aria-label="${blockDescription(operation, stage, answer)}" style="--rows:${stage}; --columns:${answer}; --digits:${String(product).length}">
             ${blocks(stage, answer)}
             <span class="rainbow-block" hidden><span>${product}</span></span>
           </div>
@@ -235,7 +235,6 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
   const unknown = app.querySelector<HTMLElement>('.unknown')!;
   const boardArea = app.querySelector<HTMLElement>('.board-area')!;
   const rainbow = board.querySelector<HTMLElement>('.rainbow-block')!;
-  const boardColumns = [...board.querySelectorAll<HTMLElement>(':scope > .column')];
   const choicesPanel = app.querySelector<HTMLElement>('.choices')!;
   const buttons = [...app.querySelectorAll<HTMLButtonElement>('.choice')];
   const keypad = app.querySelector<HTMLElement>('.keypad')!;
@@ -326,25 +325,39 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
 
   function distributeBlocks(button: HTMLButtonElement, choice: Factor) {
     const tray = button.querySelector<HTMLElement>('.choice-blocks')!;
-    const sources = boardColumns.slice(0, choice);
-    const slots = [...tray.querySelectorAll<HTMLElement>(':scope > .column')].slice(0, sources.length);
-    const columns = sources.map(source => source.cloneNode(true) as HTMLElement);
-    const origins = sources.map(source => source.getBoundingClientRect());
-    for (const [index, slot] of slots.entries()) {
-      sources[index].style.visibility = 'hidden';
-      columns[index].classList.add('division-piece');
-      slot.append(columns[index]);
-    }
+    const columns = [...tray.querySelectorAll<HTMLElement>(':scope > .column')];
+    const supply = [...board.children].filter(column => column.matches('.column'));
+    const count = Math.min(product, stage * choice);
+    const interval = Math.min(54, Math.max(10, 640 / (count - 1)));
+    const transfers = Array.from({ length: count }, (_, index) => {
+      const source = supply[index % answer].children[Math.floor(index / answer)] as HTMLElement;
+      const slot = columns[index % choice].children[Math.floor(index / choice)] as HTMLElement;
+      const piece = document.createElement('span');
+      piece.className = 'division-piece';
+      return { source, slot, piece };
+    });
 
     return {
       placed: null,
       async move() {
-        if (!reduced.matches) await Promise.all(columns.map((column, index) => flyColumn(column, origins[index], 231)));
-        slots.forEach(slot => slot.classList.add('filled-slot'));
+        const animate = !reduced.matches;
+        await Promise.all(transfers.map(async ({ source, slot, piece }, index) => {
+          if (animate && index) await new Promise(resolve => window.setTimeout(resolve, index * interval));
+          if (currentScreen !== screen) return;
+          const origin = source.getBoundingClientRect();
+          source.style.visibility = 'hidden';
+          slot.append(piece);
+          if (animate) await flyDivisionPiece(piece, origin);
+          if (currentScreen === screen) slot.classList.add('filled-slot');
+        }));
       },
       async complete(soundAnswer: number) {
         const group = document.createElement('span');
         group.className = 'division-rainbow solid blue-blocks';
+        for (const { slot, piece } of transfers) {
+          piece.remove();
+          slot.classList.remove('filled-slot');
+        }
         group.append(...columns);
         tray.replaceChildren(group);
         if (!reduced.matches) {
@@ -364,9 +377,11 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
         await settleDivisionReward(group);
       },
       clear() {
-        columns.forEach(column => column.remove());
-        slots.forEach(slot => slot.classList.remove('filled-slot'));
-        sources.forEach(source => { source.style.visibility = ''; });
+        for (const { source, slot, piece } of transfers) {
+          piece.remove();
+          slot.classList.remove('filled-slot');
+          source.style.visibility = '';
+        }
       },
     };
   }

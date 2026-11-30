@@ -350,13 +350,20 @@ test('the board, retry, progression, offline play and preview isolation work in 
             Element.prototype.animate = function (frames, options) {
               const animation = animate.call(this, frames, options);
               const motion = window.divisionMotion;
-              if (!motion.hold) return animation;
               if (this.matches('.division-piece')) {
-                motion.flights.push(animation);
-                animation.pause();
-                animation.currentTime = 0;
+                const slot = this.parentElement;
+                const column = slot.parentElement;
+                motion.flights.push({
+                  animation,
+                  row: Array.from(column.children).indexOf(slot),
+                  column: Array.from(column.parentElement.children).indexOf(column),
+                });
+                if (motion.hold) {
+                  animation.pause();
+                  animation.currentTime = 0;
+                }
               }
-              if (this.matches('.division-rainbow') && frames[0].gap) {
+              if (motion.hold && this.matches('.division-rainbow') && frames[0].gap) {
                 motion.spread = animation;
                 animation.pause();
                 animation.currentTime = 0;
@@ -377,11 +384,15 @@ test('the board, retry, progression, offline play and preview isolation work in 
             });
           }
         };
+        const visibleSupply = board.locator(':scope > .column > .tile:visible');
         const slotStyle = slot => slot.evaluate(element => ({
           fill: getComputedStyle(element).backgroundColor,
-          rim: getComputedStyle(element, '::after').borderTopStyle,
-          divider: element.children[1] && getComputedStyle(element.children[1]).borderTopColor,
+          rim: getComputedStyle(element).boxShadow,
         }));
+        const distribution = (columns, count) => Array.from({ length: count }, (_, index) =>
+          [Math.floor(index / columns), index % columns]);
+        const flightOrder = () => page.evaluate(() =>
+          window.divisionMotion.flights.map(({ row, column }) => [row, column]));
         await page.goto(origin + productionPath);
         if (representative) await waitForReady(page);
         await gear.click();
@@ -389,8 +400,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.deepEqual(await page.locator('.method-preview > span:first-child').allTextContents(),
           Array(3).fill('10 ÷ ? = 2'));
         assert.equal(await page.locator('.preview-board.solid .tile').count(), 10);
-        const previewSlot = await slotStyle(page.locator('.preview-blocks.division-slots > .column').first());
-        assert.equal(previewSlot.rim, 'solid');
+        const previewSlot = await slotStyle(page.locator('.preview-blocks.division-slots .tile').first());
+        assert.match(previewSlot.rim, /inset/);
         await close.click();
         assert.equal(await page.locator('.home .equation').textContent(), '10 ÷ ? = 2');
         assert.equal(await page.locator('.brand-blocks.solid .tile').count(), 10);
@@ -403,23 +414,28 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await close.click();
         const chosenTray = choice(answer).locator('.choice-blocks');
         assert.equal(await chosenTray.locator(':scope > .column').count(), answer);
-        const playSlot = await slotStyle(chosenTray.locator(':scope > .column').first());
-        assert.equal(playSlot.fill, previewSlot.fill);
-        assert.equal(playSlot.rim, previewSlot.rim);
-        if (stage > 1) assert.equal(playSlot.divider, previewSlot.divider);
+        const playSlot = await slotStyle(chosenTray.locator('.tile').first());
+        assert.deepEqual(playSlot, previewSlot);
         await screenshot('before');
 
         for (const wrong of wrongChoices) {
           await choice(wrong).click();
           await status.filter({ hasText: wrong < answer ? 'ちょっと たりないね' : 'ちょっと おおいね' }).waitFor();
-          const filled = Math.min(wrong, answer);
-          assert.equal(await board.locator(':scope > .column:visible .tile').count(), stage * (answer - filled));
-          assert.equal(await choice(wrong).locator('.filled-slot > .column .tile').count(), stage * filled);
-          assert.equal(await choice(wrong).locator('.choice-blocks > .column:not(.filled-slot)').count(), wrong - filled);
+          const filled = stage * Math.min(wrong, answer);
+          assert.equal(await visibleSupply.count(), stage * answer - filled);
+          assert.equal(await choice(wrong).locator('.filled-slot > .division-piece').count(), filled);
+          const remaining = await choice(wrong).locator('.choice-blocks > .column').evaluateAll(columns =>
+            columns.map(column => column.querySelectorAll('.tile:not(.filled-slot)').length));
+          assert.deepEqual(remaining, Array.from({ length: wrong }, (_, index) =>
+            stage - Math.floor(filled / wrong) - Number(index < filled % wrong)));
+          if (representative) {
+            assert.deepEqual(await flightOrder(), distribution(wrong, filled));
+            await page.evaluate(() => { window.divisionMotion.flights = []; });
+          }
           assert.equal(await equation.locator('.unknown').textContent(), '?');
         }
 
-        const source = board.locator(':scope > .column').first();
+        const source = board.locator(':scope > .column > .tile').first();
         const landed = chosenTray.locator('.division-rainbow');
         const rainbow = page.locator('.choices > .division-rainbow');
         let originBounds;
@@ -427,9 +443,9 @@ test('the board, retry, progression, offline play and preview isolation work in 
         if (representative) {
           await status.filter({ hasText: 'ちょっと おおいね' }).waitFor({ state: 'hidden' });
           assert.equal(await page.locator('.filled-slot').count(), 0);
-          assert.equal(await board.locator(':scope > .column:visible .tile').count(), 10);
+          assert.equal(await visibleSupply.count(), 10);
           originBounds = await source.boundingBox();
-          slotBounds = await chosenTray.locator(':scope > .column').first().boundingBox();
+          slotBounds = await chosenTray.locator('.tile').first().boundingBox();
           await page.evaluate(() => { window.divisionMotion.hold = true; });
         }
         await choice(answer).click();
@@ -443,16 +459,29 @@ test('the board, retry, progression, offline play and preview isolation work in 
           assert.equal(await piece.evaluate(element => getComputedStyle(element).backgroundImage),
             await source.evaluate(element => getComputedStyle(element).backgroundImage));
           assert.match(await piece.evaluate(element => getComputedStyle(element, '::before').backgroundColor), /255, 255, 255/);
-          await page.evaluate(() => {
-            for (const flight of window.divisionMotion.flights) flight.currentTime = flight.effect.getTiming().duration / 2;
-          });
+          await page.waitForFunction(() => window.divisionMotion.flights.length >= 5);
+          await page.evaluate(() => window.divisionMotion.flights.slice(0, 5).forEach(({ animation }) => {
+            animation.currentTime = animation.effect.getTiming().duration / 2;
+          }));
           const midpoint = await piece.boundingBox();
           assert.ok(midpoint.y > originBounds.y && midpoint.y < slotBounds.y);
           assert.ok(midpoint.x > Math.min(originBounds.x, slotBounds.x) && midpoint.x < Math.max(originBounds.x, slotBounds.x));
+          assert.equal(await page.evaluate(() => {
+            const supply = [...document.querySelectorAll('.division-supply .tile')];
+            return supply.filter(tile => getComputedStyle(tile).visibility === 'visible').length +
+              document.querySelectorAll('.division-piece').length;
+          }), 10);
           await screenshot('in-flight');
-          await page.evaluate(() => { for (const flight of window.divisionMotion.flights) flight.finish(); });
+          await page.evaluate(() => window.divisionMotion.flights.slice(0, 5).forEach(({ animation }) => animation.finish()));
+          assert.deepEqual(await chosenTray.locator(':scope > .column').evaluateAll(columns => columns.map(column =>
+            [...column.children].map(tile => tile.classList.contains('filled-slot')))), Array.from({ length: 5 }, () => [true, false]));
+          assert.equal(await equation.locator('.unknown').textContent(), '?');
+          await screenshot('first-row');
+          await page.waitForFunction(() => window.divisionMotion.flights.length === 10);
+          assert.deepEqual(await flightOrder(), distribution(5, 10));
+          await page.evaluate(() => window.divisionMotion.flights.slice(5).forEach(({ animation }) => animation.finish()));
           await landed.waitFor();
-          const location = await landed.locator('.division-piece').first().boundingBox();
+          const location = await landed.locator('.tile').first().boundingBox();
           assert.ok(near(location.x, slotBounds.x) && near(location.y, slotBounds.y));
           assert.equal(await equation.locator('.unknown').textContent(), '5');
           await screenshot('landed');
@@ -465,7 +494,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           assert.deepEqual(await page.evaluate(() => ({
             flights: window.divisionMotion.flights.length,
             wave: window.divisionMotion.waveInTray,
-          })), { flights: 5, wave: Array(5).fill(true) });
+          })), { flights: 10, wave: Array(5).fill(true) });
           await page.evaluate(() => { window.divisionMotion.hold = false; });
         }
         assert.deepEqual(await rainbow.locator('.quotient').allTextContents(), Array(answer).fill(String(stage)));
@@ -477,7 +506,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y >= 0 && bounds.y + bounds.height <= height);
         const nextBounds = await next.boundingBox();
         assert.ok(nextBounds.y >= 0 && nextBounds.y + nextBounds.height <= height);
-        if (representative) assert.ok(Math.abs(bounds.y + bounds.height / 2 - slotBounds.y - slotBounds.height / 2) < 12);
+        if (representative) assert.ok(Math.abs(bounds.y + bounds.height / 2 - slotBounds.y - slotBounds.height) < 12);
         assert.equal(await page.locator('.division-rainbow.popping').count(), reducedMotion === 'reduce' ? 0 : 1);
         assert.equal(await page.locator('.number-flyer').count(), 0);
         const [completion] = await history();
