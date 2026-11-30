@@ -589,16 +589,30 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.ok(settingsBounds.x >= 12 && settingsBounds.y >= 12 &&
           settingsBounds.x + settingsBounds.width <= viewport.width - 12 &&
           settingsBounds.y + settingsBounds.height <= viewport.height - 12);
+        assert.deepEqual(await settings.locator('.method-preview > span:first-child').allTextContents(),
+          Array(3).fill('2 × ? = 10'));
+        assert.deepEqual(await settings.locator('.preview-board .column').evaluateAll(columns =>
+          columns.map(column => column.querySelectorAll('.tile').length)), Array(5).fill(2));
+        assert.deepEqual(await settings.locator('.preview-blocks').evaluateAll(choices =>
+          choices.map(choice => choice.querySelectorAll('.column').length)), [4, 5, 6]);
+        assert.deepEqual((await settings.locator('.preview-choices b').allTextContents()).map(text => text.trim()),
+          ['4', '5', '6', '4', '5', '6']);
+        assert.equal(await settings.locator('.preview-input').textContent(), '5');
+        for (const preview of await settings.locator('.method-preview').all()) {
+          const { x, width } = await preview.boundingBox();
+          assert.ok(x >= settingsBounds.x && x + width <= settingsBounds.x + settingsBounds.width);
+        }
         await page.keyboard.press('Escape');
         assert.equal(await settings.isVisible(), false);
         await page.evaluate(() => localStorage.setItem('block81:/block81/:correct', '42'));
         assert.equal(await page.locator('.score').count(), 0);
         const home = page.locator('.home');
-        assert.equal(await home.locator('.equation').textContent(), '2 × ? = 6');
+        assert.equal(await home.locator('.equation').textContent(), '2 × ? = 10');
+        assert.equal(await home.getByRole('img', { name: 'たてに 2 こずつ、よこに 5 れつの ます。10 こ' }).count(), 1);
         assert.deepEqual(await home.locator('.brand-blocks .column').evaluateAll(columns =>
-          columns.map(column => column.querySelectorAll('.tile').length)), [2, 2, 2]);
+          columns.map(column => column.querySelectorAll('.tile').length)), Array(5).fill(2));
         assert.deepEqual(await home.locator('.brand-blocks .column').evaluateAll(columns =>
-          columns.map(column => getComputedStyle(column, '::after').borderStyle)), ['dashed', 'dashed', 'dashed']);
+          columns.map(column => getComputedStyle(column, '::after').borderStyle)), Array(5).fill('dashed'));
         assert.deepEqual(await home.locator('.equation span').evaluateAll(spans =>
           [...new Set(spans.map(span => getComputedStyle(span).color))]), ['rgb(33, 55, 98)']);
         assert.equal(await home.getByRole('heading', { name: 'どの だんで あそぶ？' }).count(), 1);
