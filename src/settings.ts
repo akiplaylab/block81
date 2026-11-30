@@ -42,7 +42,8 @@ export function initializeSettings(
     const { first, operator, result } = formatEquation(operation, 2, 10);
     for (const equation of previewEquations) equation.textContent = `${first} ${operator} ? = ${result}`;
     const division = operation === 'division';
-    previewBoard.classList.toggle('solid', division);
+    previewBoard.classList.toggle('division-supply', division);
+    previewBoard.classList.toggle('blue-blocks', division);
     for (const choice of previewChoices) {
       choice.classList.toggle('solid', !division);
       choice.classList.toggle('division-slots', division);

@@ -422,7 +422,6 @@ main { position: relative; }
 .method-preview { display: grid; justify-items: center; gap: 2px; font: 800 12px / 1 system-ui, sans-serif; }
 .preview-board, .preview-choices, .preview-choices b { display: flex; align-items: center; gap: 2px; }
 .preview-board, .preview-blocks { --cell: 5px; --column-gap: 1px; }
-.preview-board.solid { --light: #78e0ff; --mid: #2bacf4; --dark: #1772df; --edge: #1678d5; }
 .preview-choices b, .preview-input { padding: 2px 4px; border-radius: 4px; background: #ffedcb; color: #9c4709; }
 .operation-settings { margin: 12px 0 0; padding: 0; border: 0; }
 .operation-settings legend { margin-bottom: 6px; padding: 0; }
@@ -611,6 +610,28 @@ main { position: relative; }
 .division-piece { position: absolute; inset: 0; z-index: 1; border-radius: inherit; transform-origin: top left; }
 .tile:not(.filled-slot) > .division-piece { z-index: 2; }
 .division-slots > .column > .filled-slot { background: none; box-shadow: none; }
+.expanded-tray { container-type: inline-size; }
+.expanded-tray .choice:not(.expanded-trial) { display: none; }
+.expanded-trial { grid-column: 1 / -1; }
+.expanded-trial .division-slots {
+  --cell: min(var(--choice-cell), calc((100cqw - 24px) / var(--tray-cells)));
+}
+.expanded-trial .division-slots > .column {
+  display: grid;
+  grid-template-columns: repeat(var(--tray-width), var(--cell));
+}
+.division-slots > .column:has(.trial-quotient) { overflow: visible; }
+.choice:has(.trial-quotient) { padding-bottom: 16px; }
+.trial-quotient {
+  position: absolute;
+  z-index: 4;
+  top: 100%;
+  left: 50%;
+  translate: -50% 2px;
+  color: #184e80;
+  font: 850 clamp(9px, 1.7dvw, 13px) / 1 system-ui, sans-serif;
+  pointer-events: none;
+}
 .game.division-completed {
   align-content: safe end;
   padding-bottom: calc(max(12px, env(safe-area-inset-bottom)) + min(var(--division-bottom-room, 0px), 32dvh));

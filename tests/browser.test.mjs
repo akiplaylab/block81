@@ -309,8 +309,10 @@ test('the board, retry, progression, offline play and preview isolation work in 
   });
 
   await t.test('division distributes blocks, retries in every answer method, and keeps its own history', async () => {
+    let tenBlockPool;
     for (const { width, height, stage, answer, reducedMotion } of [
       { width: 320, height: 568, stage: 2, answer: 5, reducedMotion: 'no-preference' },
+      { width: 320, height: 568, stage: 5, answer: 2, reducedMotion: 'reduce' },
       { width: 568, height: 320, stage: 9, answer: 9, reducedMotion: 'no-preference' },
       { width: 320, height: 568, stage: 9, answer: 9, reducedMotion: 'no-preference' },
       { width: 768, height: 1024, stage: 1, answer: 5, reducedMotion: 'no-preference' },
@@ -319,7 +321,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
     ]) {
       const context = await browser.newContext({ viewport: { width, height }, reducedMotion });
       try {
-        const wrongChoices = [answer === 5 ? 4 : answer === 1 ? 2 : answer - 1, answer === 5 ? 6 : 3];
+        const wrongChoices = answer === 2 ? [1, 5] : answer === 9 ? [1, 3]
+          : [answer === 5 ? 4 : 2, answer === 5 ? 6 : 3];
         await context.addInitScript(({ answer, wrongChoices }) => {
           const first = (answer - .5) / 9;
           const pool = Array.from({ length: 9 }, (_, index) => index + 1).filter(value => value !== answer);
@@ -399,21 +402,29 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await page.locator('.operations label').filter({ hasText: 'わりざん' }).click();
         assert.deepEqual(await page.locator('.method-preview > span:first-child').allTextContents(),
           Array(3).fill('10 ÷ ? = 2'));
-        assert.equal(await page.locator('.preview-board.solid .tile').count(), 10);
+        assert.equal(await page.locator('.preview-board.division-supply .tile').count(), 10);
+        assert.equal(await page.locator('.preview-blocks.division-slots .tile').count(), 15);
         const previewSlot = await slotStyle(page.locator('.preview-blocks.division-slots .tile').first());
         assert.match(previewSlot.rim, /inset/);
         await close.click();
         assert.equal(await page.locator('.home .equation').textContent(), '10 ÷ ? = 2');
-        assert.equal(await page.locator('.brand-blocks.solid .tile').count(), 10);
+        assert.equal(await page.locator('.brand-blocks.division-supply .tile').count(), 10);
         await page.reload();
         assert.equal(await page.locator('.home .equation').textContent(), '10 ÷ ? = 2');
         await startStage(page, stage);
         assert.equal(await equation.textContent(), `${stage * answer} ÷ ? = ${stage}`);
+        if (stage * answer === 10) {
+          const shape = await board.locator(':scope > .column').evaluateAll(columns =>
+            columns.map(column => column.children.length));
+          if (tenBlockPool) assert.deepEqual(shape, tenBlockPool);
+          else tenBlockPool = shape;
+        }
         await gear.click();
         assert.equal(await page.locator('.operation-settings').isVisible(), false);
         await close.click();
         const chosenTray = choice(answer).locator('.choice-blocks');
         assert.equal(await chosenTray.locator(':scope > .column').count(), answer);
+        assert.equal(await chosenTray.locator('.tile').count(), answer);
         const playSlot = await slotStyle(chosenTray.locator('.tile').first());
         assert.deepEqual(playSlot, previewSlot);
         await screenshot('before');
@@ -421,16 +432,26 @@ test('the board, retry, progression, offline play and preview isolation work in 
         for (const wrong of wrongChoices) {
           await choice(wrong).click();
           await status.filter({ hasText: wrong < answer ? 'ちょっと たりないね' : 'ちょっと おおいね' }).waitFor();
-          const filled = stage * Math.min(wrong, answer);
+          const quotient = Math.floor(stage * answer / wrong);
+          const filled = quotient * wrong;
           assert.equal(await visibleSupply.count(), stage * answer - filled);
           assert.equal(await choice(wrong).locator('.filled-slot > .division-piece').count(), filled);
-          const remaining = await choice(wrong).locator('.choice-blocks > .column').evaluateAll(columns =>
-            columns.map(column => column.querySelectorAll('.tile:not(.filled-slot)').length));
-          assert.deepEqual(remaining, Array.from({ length: wrong }, (_, index) =>
-            stage - Math.floor(filled / wrong) - Number(index < filled % wrong)));
+          assert.deepEqual(await choice(wrong).locator('.trial-quotient').allTextContents(), Array(wrong).fill(String(quotient)));
+          const groups = await choice(wrong).locator('.choice-blocks > .column').evaluateAll(columns =>
+            columns.map(column => column.querySelectorAll('.filled-slot').length));
+          assert.deepEqual(groups, Array(wrong).fill(quotient));
+          const wrongBounds = await choice(wrong).locator('.choice-blocks').boundingBox();
+          assert.ok(wrongBounds.x >= 0 && wrongBounds.x + wrongBounds.width <= width &&
+            wrongBounds.y >= 0 && wrongBounds.y + wrongBounds.height <= height);
           if (representative) {
             assert.deepEqual(await flightOrder(), distribution(wrong, filled));
             await page.evaluate(() => { window.divisionMotion.flights = []; });
+            await screenshot(`answer-${wrong}`);
+          }
+          if (quotient > 9) {
+            await status.filter({ hasText: 'ちょっと たりないね' }).waitFor({ state: 'hidden' });
+            assert.equal(await visibleSupply.count(), stage * answer);
+            assert.equal(await choice(wrong).locator('.choice-blocks .tile').count(), wrong);
           }
           assert.equal(await equation.locator('.unknown').textContent(), '?');
         }
@@ -444,14 +465,14 @@ test('the board, retry, progression, offline play and preview isolation work in 
           await status.filter({ hasText: 'ちょっと おおいね' }).waitFor({ state: 'hidden' });
           assert.equal(await page.locator('.filled-slot').count(), 0);
           assert.equal(await visibleSupply.count(), 10);
-          originBounds = await source.boundingBox();
-          slotBounds = await chosenTray.locator('.tile').first().boundingBox();
           await page.evaluate(() => { window.divisionMotion.hold = true; });
         }
         await choice(answer).click();
         if (representative) {
           const near = (a, b) => Math.abs(a - b) < 1;
           const piece = chosenTray.locator('.division-piece').first();
+          originBounds = await source.evaluate(tile => tile.getBoundingClientRect().toJSON());
+          slotBounds = await chosenTray.locator('.tile').first().boundingBox();
           const start = await piece.boundingBox();
           assert.ok(near(start.x, originBounds.x) && near(start.y, originBounds.y));
           assert.equal(await source.isVisible(), false);
@@ -467,7 +488,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           assert.ok(midpoint.y > originBounds.y && midpoint.y < slotBounds.y);
           assert.ok(midpoint.x > Math.min(originBounds.x, slotBounds.x) && midpoint.x < Math.max(originBounds.x, slotBounds.x));
           assert.equal(await page.evaluate(() => {
-            const supply = [...document.querySelectorAll('.division-supply .tile')];
+            const supply = [...document.querySelectorAll('.board.division-supply .tile')];
             return supply.filter(tile => getComputedStyle(tile).visibility === 'visible').length +
               document.querySelectorAll('.division-piece').length;
           }), 10);

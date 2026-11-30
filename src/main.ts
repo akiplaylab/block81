@@ -1,5 +1,5 @@
 import { columnAudioLeadMs, initializeAudio } from './audio';
-import { compareAnswer, factors, formatEquation, makeQuestion, type Factor, type Operation } from './game';
+import { compareAnswer, divideBlocks, divisionPoolWidth, factors, formatEquation, makeQuestion, type Factor, type Operation } from './game';
 import { initializeOffline } from './offline';
 import { initializeSettings } from './settings';
 import { readLastStage, saveLastStage, saveCompletion, type Attempt } from './storage';
@@ -12,7 +12,10 @@ let screen = 0;
 let reflectAnswerMethod: (() => void) | undefined;
 let handleAnswerKey: ((event: KeyboardEvent) => void) | undefined;
 const audio: ReturnType<typeof initializeAudio> = initializeAudio(() => settings.soundEnabled);
-const settings = initializeSettings(base, audio.settingsChanged, () => reflectAnswerMethod?.(), () => renderHome());
+const settings = initializeSettings(base, audio.settingsChanged, () => reflectAnswerMethod?.(), () => {
+  renderSettingsBlocks();
+  renderHome();
+});
 const stagePicker = document.querySelector<HTMLDialogElement>('#stage-picker')!;
 let selectedStage: Factor = 2;
 const stageButtons = factors.map(stage => {
@@ -46,9 +49,7 @@ function startStage(stage: Factor) {
 }
 
 document.addEventListener('keydown', event => handleAnswerKey?.(event));
-for (const preview of document.querySelectorAll<HTMLElement>('[data-preview-columns]')) {
-  preview.innerHTML = blocks(2, Number(preview.dataset.previewColumns));
-}
+renderSettingsBlocks();
 
 function preventPlayDefault(event: Event) {
   if (document.body.classList.contains('playing') && !settings.open) event.preventDefault();
@@ -63,6 +64,21 @@ function blocks(rows: number, columns: number) {
   return Array.from({ length: columns }, () =>
     `<span class="column">${'<span class="tile"></span>'.repeat(rows)}</span>`
   ).join('');
+}
+
+function divisionPool(total: number) {
+  const width = divisionPoolWidth(total);
+  return Array.from({ length: width }, (_, column) => blocks(Math.ceil((total - column) / width), 1)).join('');
+}
+
+function renderSettingsBlocks() {
+  const division = settings.operation === 'division';
+  for (const preview of document.querySelectorAll<HTMLElement>('[data-preview-columns]')) {
+    const columns = Number(preview.dataset.previewColumns);
+    preview.innerHTML = division && preview.classList.contains('preview-board')
+      ? divisionPool(10)
+      : blocks(division ? 1 : 2, columns);
+  }
 }
 
 function equationMarkup(operation: Operation, stage: Factor, product: number) {
@@ -172,7 +188,7 @@ function renderHome(moveFocus = false) {
       </h1>
       <div class="brand-example">
         <p class="equation">${equationMarkup(operation, 2, 10)}</p>
-        <div class="brand-blocks${operation === 'division' ? ' solid blue-blocks' : ''}" role="img" aria-label="${blockDescription(operation, 2, 5)}">${blocks(2, 5)}</div>
+        <div class="brand-blocks${operation === 'division' ? ' division-supply blue-blocks' : ''}" role="img" aria-label="${operation === 'division' ? '10 こ の ブロック' : blockDescription(operation, 2, 5)}">${operation === 'division' ? divisionPool(10) : blocks(2, 5)}</div>
       </div>
       <div class="home-actions">
         <button id="play-two" class="primary" type="button" aria-label="2 のだんで あそぶ">あそぶ</button>
@@ -208,8 +224,8 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       <h1 class="equation" tabindex="-1" aria-live="polite" aria-atomic="true">${equationMarkup(operation, stage, product)}</h1>
       <div class="reward">
         <div class="board-area">
-          <div class="board${division ? ' division-supply blue-blocks' : ''}" role="img" aria-label="${blockDescription(operation, stage, answer)}" style="--rows:${stage}; --columns:${answer}; --digits:${String(product).length}">
-            ${blocks(stage, answer)}
+          <div class="board${division ? ' division-supply blue-blocks' : ''}" role="img" aria-label="${division ? `${product} こ の ブロック` : blockDescription(operation, stage, answer)}" style="--rows:${stage}; --columns:${answer}; --digits:${String(product).length}">
+            ${division ? divisionPool(product) : blocks(stage, answer)}
             <span class="rainbow-block" hidden><span>${product}</span></span>
           </div>
         </div>
@@ -221,7 +237,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       <button type="button" class="next primary" hidden>つぎへ</button>
       <div class="choices" aria-label="こたえ">
         ${choices.map(choice => `<button type="button" class="choice" data-choice="${choice}" aria-label="${choiceLabel(choice)}">
-          <strong>${choice}</strong><span class="choice-blocks${division ? ' division-slots blue-blocks' : ' solid'}" aria-hidden="true">${blocks(stage, choice)}</span>
+          <strong>${choice}</strong><span class="choice-blocks${division ? ' division-slots blue-blocks' : ' solid'}" aria-hidden="true">${blocks(division ? 1 : stage, choice)}</span>
         </button>`).join('')}
       </div>
       <div class="keypad" role="group" aria-label="すうじキー" hidden>
@@ -326,11 +342,23 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
   function distributeBlocks(button: HTMLButtonElement, choice: Factor) {
     const tray = button.querySelector<HTMLElement>('.choice-blocks')!;
     const columns = [...tray.querySelectorAll<HTMLElement>(':scope > .column')];
-    const supply = [...board.children].filter(column => column.matches('.column'));
-    const count = Math.min(product, stage * choice);
+    const supply = [...board.querySelectorAll<HTMLElement>(':scope > .column')];
+    const { quotient, remainder } = divideBlocks(product, choice);
+    const size = Math.max(1, quotient);
+    const count = product - remainder;
+    if (quotient > 9) {
+      const width = Math.ceil(Math.sqrt(quotient));
+      tray.style.setProperty('--tray-width', String(width));
+      tray.style.setProperty('--tray-cells', String(width * choice));
+      button.classList.add('expanded-trial');
+      choicesPanel.classList.add('expanded-tray');
+    }
+    for (const column of columns) {
+      column.insertAdjacentHTML('beforeend', '<span class="tile"></span>'.repeat(size - 1));
+    }
     const interval = Math.min(54, Math.max(10, 640 / (count - 1)));
     const transfers = Array.from({ length: count }, (_, index) => {
-      const source = supply[index % answer].children[Math.floor(index / answer)] as HTMLElement;
+      const source = supply[index % supply.length].children[Math.floor(index / supply.length)] as HTMLElement;
       const slot = columns[index % choice].children[Math.floor(index / choice)] as HTMLElement;
       const piece = document.createElement('span');
       piece.className = 'division-piece';
@@ -350,6 +378,16 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
           if (animate) await flyDivisionPiece(piece, origin);
           if (currentScreen === screen) slot.classList.add('filled-slot');
         }));
+      },
+      showTrial() {
+        for (const column of columns) {
+          const label = document.createElement('span');
+          label.className = 'trial-quotient';
+          label.textContent = String(quotient);
+          column.append(label);
+        }
+        button.setAttribute('aria-label', `${choiceLabel(choice)}、${quotient} こずつ`);
+        board.setAttribute('aria-label', `${remainder} こ のこり`);
       },
       async complete(soundAnswer: number) {
         const group = document.createElement('span');
@@ -377,11 +415,14 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
         await settleDivisionReward(group);
       },
       clear() {
-        for (const { source, slot, piece } of transfers) {
-          piece.remove();
-          slot.classList.remove('filled-slot');
-          source.style.visibility = '';
-        }
+        transfers.forEach(({ source }) => { source.style.visibility = ''; });
+        tray.style.removeProperty('--tray-width');
+        tray.style.removeProperty('--tray-cells');
+        button.classList.remove('expanded-trial');
+        choicesPanel.classList.remove('expanded-tray');
+        tray.innerHTML = blocks(1, choice);
+        button.setAttribute('aria-label', choiceLabel(choice));
+        board.setAttribute('aria-label', `${product} こ の ブロック`);
       },
     };
   }
@@ -510,9 +551,8 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
 
     const result = compareAnswer(choice, answer);
     attempts.push({ selected: choice, correct: result === 'correct' });
-    const placement = game.dataset.method === 'blocks'
-      ? (division ? distributeBlocks(button, choice) : placeBlocks(button, choice, result))
-      : undefined;
+    const distribution = game.dataset.method === 'blocks' && division ? distributeBlocks(button, choice) : undefined;
+    const placement = game.dataset.method === 'blocks' ? distribution ?? placeBlocks(button, choice, result) : undefined;
     if (placement) await placement.move();
     else if (result === 'correct' && !reduced.matches) {
       await flyAnswerNumber(button.querySelector('strong') ?? button, unknown);
@@ -532,6 +572,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
     }
 
     placement?.placed?.classList.add('trial');
+    distribution?.showTrial();
     status.textContent = result === 'short' ? 'ちょっと たりないね' : 'ちょっと おおいね';
     audio.playWrongAnswer(soundAnswer);
     const shake = reduced.matches ? undefined : button.animate([
@@ -539,7 +580,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       { translate: '-5px' }, { translate: '5px' }, { translate: '0' },
     ], { duration: 280, easing: 'ease-in-out' });
 
-    const timer = window.setTimeout(() => clearTrial?.(), 950);
+    const timer = window.setTimeout(() => clearTrial?.(), distribution ? 1800 : 950);
     clearTrial = () => {
       window.clearTimeout(timer);
       shake?.cancel();

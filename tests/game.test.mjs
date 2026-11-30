@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareAnswer, factors, formatEquation, makeQuestion } from '../src/game.ts';
+import { compareAnswer, divideBlocks, divisionPoolWidth, factors, formatEquation, makeQuestion } from '../src/game.ts';
+
+test('the pool fits and each possible divisor conserves the block count', () => {
+  for (let total = 1; total <= 81; total++) {
+    const width = divisionPoolWidth(total);
+    assert.ok(width <= 9 && Math.ceil(total / width) <= 9);
+    for (const divisor of factors) {
+      const { quotient, remainder } = divideBlocks(total, divisor);
+      assert.equal(quotient * divisor + remainder, total);
+      assert.ok(remainder >= 0 && remainder < divisor);
+    }
+  }
+  assert.equal(divisionPoolWidth(14), 5);
+});
 
 test('all stages and multiplier buckets produce valid questions', () => {
   for (const stage of factors) {
