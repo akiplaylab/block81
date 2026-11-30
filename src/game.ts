@@ -1,5 +1,12 @@
 export const factors = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 export type Factor = typeof factors[number];
+export type Operation = 'multiplication' | 'division';
+
+export function formatEquation(operation: Operation, stage: Factor, product: number) {
+  return operation === 'division'
+    ? { first: product, operator: '÷', result: stage }
+    : { first: stage, operator: '×', result: product };
+}
 
 export function makeQuestion(stage: Factor, random = Math.random) {
   const answer = factors[Math.floor(random() * factors.length)];

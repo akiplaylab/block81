@@ -308,6 +308,143 @@ test('the board, retry, progression, offline play and preview isolation work in 
     }
   });
 
+  await t.test('division distributes blocks, retries in every answer method, and keeps its own history', async () => {
+    for (const { width, height, stage, answer, reducedMotion } of [
+      { width: 320, height: 568, stage: 2, answer: 5, reducedMotion: 'no-preference' },
+      { width: 568, height: 320, stage: 9, answer: 9, reducedMotion: 'no-preference' },
+      { width: 768, height: 1024, stage: 1, answer: 5, reducedMotion: 'no-preference' },
+      { width: 320, height: 568, stage: 9, answer: 1, reducedMotion: 'reduce' },
+      { width: 768, height: 1024, stage: 1, answer: 1, reducedMotion: 'reduce' },
+    ]) {
+      const context = await browser.newContext({ viewport: { width, height }, reducedMotion });
+      try {
+        const wrongChoices = [answer === 5 ? 4 : answer === 1 ? 2 : answer - 1, answer === 5 ? 6 : 3];
+        await context.addInitScript(({ answer, wrongChoices }) => {
+          const first = (answer - .5) / 9;
+          const pool = Array.from({ length: 9 }, (_, index) => index + 1).filter(value => value !== answer);
+          const next = wrongChoices.map(choice => {
+            const index = pool.indexOf(choice);
+            const random = (index + .5) / pool.length;
+            pool.splice(index, 1);
+            return random;
+          });
+          let call = 0;
+          Math.random = () => [first, ...next][call++ % 3];
+        }, { answer, wrongChoices });
+        const page = await context.newPage();
+        const gear = page.locator('#settings-open');
+        const close = page.locator('#settings-close');
+        const equation = page.locator('.game .equation');
+        const board = page.locator('.board');
+        const next = page.locator('.next');
+        const status = page.locator('.feedback [role="status"]');
+        const choice = number => page.locator(`[data-choice="${number}"]`);
+        const history = () => page.evaluate(stage =>
+          JSON.parse(localStorage.getItem(`block81.division.stage${stage}.history`)), stage);
+        await page.goto(origin + productionPath);
+        const representative = stage === 2 && answer === 5;
+        if (representative) await waitForReady(page);
+        await gear.click();
+        await page.locator('.operations label').filter({ hasText: 'わりざん' }).click();
+        assert.deepEqual(await page.locator('.method-preview > span:first-child').allTextContents(),
+          Array(3).fill('10 ÷ ? = 2'));
+        assert.equal(await page.locator('.preview-board.solid .tile').count(), 10);
+        await close.click();
+        assert.equal(await page.locator('.home .equation').textContent(), '10 ÷ ? = 2');
+        assert.equal(await page.locator('.brand-blocks.solid .tile').count(), 10);
+        await page.reload();
+        assert.equal(await page.locator('.home .equation').textContent(), '10 ÷ ? = 2');
+        await startStage(page, stage);
+        assert.equal(await equation.textContent(), `${stage * answer} ÷ ? = ${stage}`);
+        await gear.click();
+        assert.equal(await page.locator('.operation-settings').isVisible(), false);
+        await close.click();
+
+        for (const wrong of wrongChoices) {
+          await choice(wrong).click();
+          await status.filter({ hasText: wrong < answer ? 'ちょっと たりないね' : 'ちょっと おおいね' }).waitFor();
+          const filled = Math.min(wrong, answer);
+          assert.equal(await board.locator(':scope > .column:visible .tile').count(), stage * (answer - filled));
+          assert.equal(await choice(wrong).locator('.filled-slot > .column .tile').count(), stage * filled);
+          assert.equal(await choice(wrong).locator('.choice-blocks > .column:not(.filled-slot)').count(), wrong - filled);
+          assert.equal(await equation.locator('.unknown').textContent(), '?');
+        }
+
+        await choice(answer).click();
+        await next.waitFor();
+        assert.equal(await equation.textContent(), `${stage * answer} ÷ ${answer} = ${stage}`);
+        const rainbow = board.locator('.division-rainbow');
+        assert.deepEqual(await rainbow.locator('.quotient').allTextContents(), Array(answer).fill(String(stage)));
+        assert.deepEqual(await rainbow.locator('.column-color').evaluateAll(colors => colors.map(color =>
+          [color.style.backgroundSize, color.style.backgroundPositionX])),
+        Array.from({ length: answer }, (_, index) => [`${answer * 100}% 100%`,
+          answer === 1 ? '0%' : `${Number((index * 100 / (answer - 1)).toPrecision(6))}%`]));
+        const bounds = await rainbow.boundingBox();
+        assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y >= 0 && bounds.y + bounds.height <= height);
+        assert.equal(await page.locator('.division-rainbow.popping').count(), reducedMotion === 'reduce' ? 0 : 1);
+        assert.equal(await page.locator('.number-flyer').count(), 0);
+        const [completion] = await history();
+        assert.deepEqual([completion.operation, completion.first, completion.divisor, completion.quotient],
+          ['division', stage * answer, answer, stage]);
+        assert.deepEqual(completion.attempts, [...wrongChoices, answer].map(selected => ({ selected, correct: selected === answer })));
+        if (process.env.BLOCK81_DIVISION_SCREENSHOT && representative) {
+          await page.screenshot({ path: process.env.BLOCK81_DIVISION_SCREENSHOT, animations: 'disabled' });
+        }
+
+        for (const method of ['choices', 'input']) {
+          await next.click();
+          await gear.click();
+          await page.locator(`[name="answer-method"][value="${method}"]`).check();
+          await close.click();
+          assert.equal(await board.isVisible(), false);
+          const submit = async number => method === 'input' ? page.keyboard.press(String(number)) : choice(number).click();
+          await submit(wrongChoices[0]);
+          await status.filter({ hasText: wrongChoices[0] < answer ? 'ちょっと たりないね' : 'ちょっと おおいね' }).waitFor();
+          await submit(answer);
+          await next.waitFor();
+          assert.equal(await equation.locator('.unknown').textContent(), String(answer));
+          assert.equal(await rainbow.count(), 0);
+        }
+        assert.equal((await history()).length, 3);
+        assert.equal(await page.evaluate(stage => localStorage.getItem(`block81.multiplication.stage${stage}.history`), stage), null);
+        if (representative) {
+          await next.click();
+          await gear.click();
+          await page.locator('[name="answer-method"][value="blocks"]').check();
+          await close.click();
+          await choice(4).click();
+          await gear.click();
+          await page.locator('[name="answer-method"][value="choices"]').check();
+          await close.click();
+          await board.waitFor({ state: 'hidden' });
+          assert.equal(await page.locator('.filled-slot').count(), 0);
+          await gear.click();
+          await page.locator('[name="answer-method"][value="blocks"]').check();
+          await close.click();
+          await choice(5).click();
+          await page.locator('.home-button').dispatchEvent('click');
+          await startStage(page, stage);
+          assert.equal(await equation.textContent(), '10 ÷ ? = 2');
+          assert.equal(await page.locator('.filled-slot').count(), 0);
+        }
+        await page.locator('.home-button').click();
+        if (representative) {
+          await context.setOffline(true);
+          await page.reload();
+          assert.equal(await page.locator('.home .equation').textContent(), '10 ÷ ? = 2');
+        }
+        await gear.click();
+        await page.locator('#reset-open').click();
+        await page.locator('#reset-confirm').click();
+        await close.click();
+        assert.equal(await page.locator('.home .equation').textContent(), '2 × ? = 10');
+        assert.equal((await history()).length, 3);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
   await t.test('answer methods preserve the round and history, including offline play', async () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
     try {
@@ -508,8 +645,9 @@ test('the board, retry, progression, offline play and preview isolation work in 
       }
 
       await page.locator('#settings-open').click();
-      assert.equal(await page.getByRole('radio').count(), 3);
+      assert.equal(await page.getByRole('group', { name: 'こたえかた' }).getByRole('radio').count(), 3);
       assert.equal(await page.getByRole('radio', { name: 'ブロックつき' }).isChecked(), true);
+      assert.equal(await page.getByRole('radio', { name: 'かけざん' }).isChecked(), true);
       await page.locator('#settings-close').click();
       for (let stage = 1; stage <= 9; stage++) {
         await startStage(page, stage);
@@ -1112,7 +1250,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.evaluate(() => localStorage.setItem('block81.settings', JSON.stringify({ sound: true, speed: 'normal' })));
       await page.reload();
       await gear.click();
-      assert.equal(await dialog.getByRole('radio').count(), 3);
+      assert.equal(await dialog.getByRole('group', { name: 'こたえかた' }).getByRole('radio').count(), 3);
+      assert.equal(await dialog.getByRole('radio', { name: 'かけざん' }).isChecked(), true);
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
       await close();
       assert.equal(await gear.evaluate(button => button === document.activeElement), true);
@@ -1123,7 +1262,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       assert.equal(await reset.count(), 0);
       await sound.click();
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('block81.settings'))), {
-        sound: false, answerMethod: 'blocks',
+        sound: false, answerMethod: 'blocks', operation: 'multiplication',
       });
       await next.waitFor();
       assert.equal(await dialog.evaluate(d => d.contains(document.activeElement)), true);
@@ -1204,7 +1343,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       assert.equal(await page.evaluate(key => localStorage.getItem(key), historyKey), history);
       await sound.click();
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('block81.settings'))),
-        { sound: true, answerMethod: 'choices' });
+        { sound: true, answerMethod: 'choices', operation: 'multiplication' });
       await close();
       await startStage(page, 9);
       assert.equal(await page.locator('.game .first').textContent(), '9');

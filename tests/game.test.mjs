@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareAnswer, factors, makeQuestion } from '../src/game.ts';
+import { compareAnswer, factors, formatEquation, makeQuestion } from '../src/game.ts';
 
 test('all stages and multiplier buckets produce valid questions', () => {
   for (const stage of factors) {
@@ -13,6 +13,11 @@ test('all stages and multiplier buckets produce valid questions', () => {
       assert.equal(new Set(question.choices).size, 3);
       assert.ok(question.choices.includes(multiplier));
       assert.ok(question.choices.every(choice => factors.includes(choice)));
+      assert.deepEqual(formatEquation('multiplication', stage, question.product),
+        { first: stage, operator: '×', result: stage * multiplier });
+      assert.deepEqual(formatEquation('division', stage, question.product),
+        { first: stage * multiplier, operator: '÷', result: stage });
+      assert.equal(question.product / question.answer, stage);
     }
   }
 });
