@@ -221,7 +221,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       <button type="button" class="next primary" hidden>つぎへ</button>
       <div class="choices" aria-label="こたえ">
         ${choices.map(choice => `<button type="button" class="choice" data-choice="${choice}" aria-label="${choiceLabel(choice)}">
-          <strong>${choice}</strong><span class="choice-blocks${division ? ' blue-blocks' : ' solid'}" aria-hidden="true">${blocks(stage, choice)}</span>
+          <strong>${choice}</strong><span class="choice-blocks${division ? ' division-slots blue-blocks' : ' solid'}" aria-hidden="true">${blocks(stage, choice)}</span>
         </button>`).join('')}
       </div>
       <div class="keypad" role="group" aria-label="すうじキー" hidden>
@@ -325,13 +325,14 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
   }
 
   function distributeBlocks(button: HTMLButtonElement, choice: Factor) {
+    const tray = button.querySelector<HTMLElement>('.choice-blocks')!;
     const sources = boardColumns.slice(0, choice);
-    const slots = [...button.querySelectorAll<HTMLElement>('.choice-blocks .column')].slice(0, sources.length);
+    const slots = [...tray.querySelectorAll<HTMLElement>(':scope > .column')].slice(0, sources.length);
     const columns = sources.map(source => source.cloneNode(true) as HTMLElement);
     const origins = sources.map(source => source.getBoundingClientRect());
     for (const [index, slot] of slots.entries()) {
       sources[index].style.visibility = 'hidden';
-      slot.classList.add('filled-slot');
+      columns[index].classList.add('division-piece');
       slot.append(columns[index]);
     }
 
@@ -339,19 +340,18 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       placed: null,
       async move() {
         if (!reduced.matches) await Promise.all(columns.map((column, index) => flyColumn(column, origins[index], 231)));
+        slots.forEach(slot => slot.classList.add('filled-slot'));
       },
       async complete(soundAnswer: number) {
-        const positions = columns.map(column => column.getBoundingClientRect());
         const group = document.createElement('span');
         group.className = 'division-rainbow solid blue-blocks';
         group.append(...columns);
-        board.append(group);
-        board.classList.add('division-completed');
-        board.setAttribute('aria-label', `${stage} こずつ、${answer} れつの にじのブロック。${product} こ`);
-        game.classList.add('finishing-division');
-        setCompletedLayout(true);
-        if (!reduced.matches) await Promise.all(columns.map((column, index) => flyColumn(column, positions[index], 200)));
-        if (currentScreen !== screen) return;
+        tray.replaceChildren(group);
+        if (!reduced.matches) {
+          await group.animate([{ gap: 'var(--column-gap)' }, { gap: 'var(--rainbow-gap)' }],
+            { duration: 115, easing: 'ease-out' }).finished;
+          if (currentScreen !== screen) return;
+        }
         group.classList.add('joined');
         for (const column of columns) {
           const label = document.createElement('span');
@@ -360,6 +360,8 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
           column.append(label);
         }
         await colorColumns(columns, soundAnswer);
+        if (currentScreen !== screen) return;
+        await settleDivisionReward(group);
       },
       clear() {
         columns.forEach(column => column.remove());
@@ -369,11 +371,37 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
     };
   }
 
+  async function settleDivisionReward(group: HTMLElement) {
+    const from = group.getBoundingClientRect();
+    group.setAttribute('role', 'img');
+    group.setAttribute('aria-label', `${stage} こずつ、${answer} れつの にじのブロック。${product} こ`);
+    choicesPanel.removeAttribute('aria-label');
+    choicesPanel.replaceChildren(group, success);
+    boardArea.hidden = true;
+    game.classList.add('division-completed', 'settling-division');
+    setCompletedLayout(true);
+    const lowest = group.getBoundingClientRect();
+    const centerY = (bounds: DOMRect) => bounds.top + bounds.height / 2;
+    const bottomRoom = Math.max(0, centerY(lowest) - centerY(from));
+    game.style.setProperty('--division-bottom-room', `${bottomRoom / window.innerHeight * 100}dvh`);
+    if (reduced.matches) return;
+
+    const to = group.getBoundingClientRect();
+    const transition = { duration: 220, easing: 'cubic-bezier(.2,.7,.3,1)' };
+    await group.animate([
+      {
+        translate: `${from.left + from.width / 2 - to.left - to.width / 2}px ${centerY(from) - centerY(to)}px`,
+        scale: `${from.width / to.width} ${from.height / to.height}`,
+      },
+      { translate: 'none', scale: 'none' },
+    ], transition).finished;
+  }
+
   function setCompletedLayout(completed: boolean) {
     const showRainbow = !division && completed && game.dataset.method === 'blocks';
     board.classList.toggle('completed', showRainbow);
     rainbow.hidden = !showRainbow;
-    choicesPanel.hidden = completed || game.dataset.method === 'input';
+    choicesPanel.hidden = completed ? !game.classList.contains('division-completed') : game.dataset.method === 'input';
     keypad.hidden = completed || game.dataset.method !== 'input';
     success.hidden = !completed;
     next.hidden = !completed;
@@ -442,10 +470,10 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       board.setAttribute('aria-label', `たて ${stage}、よこ ${answer} の にじのブロック。 ${product}`);
     }
     setCompletedLayout(true);
-    game.classList.remove('finishing-division');
+    game.classList.remove('settling-division');
     audio.playCompletion(soundAnswer);
     if (reduced.matches) return;
-    const blockReward = placed ? rainbow : board.querySelector<HTMLElement>('.division-rainbow');
+    const blockReward = placed ? rainbow : choicesPanel.querySelector<HTMLElement>('.division-rainbow');
     if (blockReward) {
       burstCompletion(blockReward, division ? 'around' : undefined);
       blockReward.classList.add('popping');

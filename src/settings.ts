@@ -43,7 +43,10 @@ export function initializeSettings(
     for (const equation of previewEquations) equation.textContent = `${first} ${operator} ? = ${result}`;
     const division = operation === 'division';
     previewBoard.classList.toggle('solid', division);
-    for (const choice of previewChoices) choice.classList.toggle('solid', !division);
+    for (const choice of previewChoices) {
+      choice.classList.toggle('solid', !division);
+      choice.classList.toggle('division-slots', division);
+    }
   }
 
   function save() {
