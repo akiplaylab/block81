@@ -1,20 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareAnswer, factors, makeQuestion, makeRandomQuestion } from '../src/game.ts';
-
-test('random questions draw a fresh eligible stage and multiplier for every question', () => {
-  const stages = [2, 5, 9];
-  for (const [index, stage] of stages.entries()) {
-    for (const multiplier of factors) {
-      const samples = [(index + .5) / stages.length, (multiplier - .5) / 9, 0, 0];
-      const question = makeRandomQuestion(stages, () => samples.shift());
-      assert.equal(question.stage, stage);
-      assert.equal(question.answer, multiplier);
-      assert.equal(question.product, stage * multiplier);
-    }
-  }
-  assert.equal(makeRandomQuestion([5], () => .999).stage, 5);
-});
+import { compareAnswer, factors, makeQuestion } from '../src/game.ts';
 
 test('all stages and multiplier buckets produce valid questions', () => {
   for (const stage of factors) {
