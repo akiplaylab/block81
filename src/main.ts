@@ -2,7 +2,7 @@ import { columnAudioLeadMs, initializeAudio } from './audio';
 import { compareAnswer, factors, makeQuestion, type Factor } from './game';
 import { initializeOffline } from './offline';
 import { initializeSettings } from './settings';
-import { saveMultiplicationCompletion, type Attempt } from './storage';
+import { readLastStage, saveLastStage, saveMultiplicationCompletion, type Attempt } from './storage';
 import './style.css';
 
 const app = document.querySelector<HTMLElement>('#app')!;
@@ -13,6 +13,37 @@ let reflectAnswerMethod: (() => void) | undefined;
 let handleAnswerKey: ((event: KeyboardEvent) => void) | undefined;
 const audio: ReturnType<typeof initializeAudio> = initializeAudio(() => settings.soundEnabled);
 const settings = initializeSettings(base, audio.settingsChanged, () => reflectAnswerMethod?.());
+const stagePicker = document.querySelector<HTMLDialogElement>('#stage-picker')!;
+let selectedStage: Factor = 2;
+const stageButtons = factors.map(stage => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'utility';
+  button.dataset.stage = String(stage);
+  button.textContent = String(stage);
+  button.setAttribute('aria-label', `${stage} のだん`);
+  button.onclick = () => selectStage(stage);
+  return button;
+});
+stagePicker.querySelector('.stages')!.replaceChildren(...stageButtons);
+stagePicker.querySelector<HTMLButtonElement>('#play-selected')!.onclick = () => {
+  if (!stagePicker.open) return;
+  stagePicker.close();
+  startStage(selectedStage);
+  saveLastStage(base, selectedStage);
+};
+
+function selectStage(stage: Factor) {
+  selectedStage = stage;
+  stageButtons.forEach((button, index) => {
+    button.setAttribute('aria-pressed', String(factors[index] === stage));
+  });
+}
+
+function startStage(stage: Factor) {
+  correct = 0;
+  renderQuestion(stage);
+}
 
 document.addEventListener('keydown', event => handleAnswerKey?.(event));
 for (const preview of document.querySelectorAll<HTMLElement>('[data-preview-columns]')) {
@@ -124,19 +155,16 @@ function renderHome(moveFocus = false) {
         <p class="equation"><span>2</span> <span>×</span> <span class="unknown">?</span> <span>=</span> <span>10</span></p>
         <div class="brand-blocks" role="img" aria-label="たてに 2 こずつ、よこに 5 れつの ます。10 こ">${blocks(2, 5)}</div>
       </div>
-      <div class="stage-picker">
-        <h2 id="stage-label">どの だんで あそぶ？</h2>
-        <div class="stages" role="group" aria-labelledby="stage-label">
-          ${factors.map(stage => `<button type="button" data-stage="${stage}" aria-label="${stage} のだん">${stage}</button>`).join('')}
-        </div>
+      <div class="home-actions">
+        <button id="play-two" class="primary" type="button" aria-label="2 のだんで あそぶ">あそぶ</button>
+        <button id="select-stage" class="utility" type="button" aria-haspopup="dialog">ほかの だんで あそぶ</button>
       </div>
     </section>`;
-  for (const button of app.querySelectorAll<HTMLButtonElement>('[data-stage]')) {
-    button.onclick = () => {
-      correct = 0;
-      renderQuestion(Number(button.dataset.stage) as Factor);
-    };
-  }
+  app.querySelector<HTMLButtonElement>('#play-two')!.onclick = () => startStage(2);
+  app.querySelector<HTMLButtonElement>('#select-stage')!.onclick = () => {
+    selectStage(readLastStage(base));
+    stagePicker.showModal();
+  };
   if (moveFocus) app.querySelector('h1')?.focus();
 }
 

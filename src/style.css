@@ -294,8 +294,17 @@ main { position: relative; }
 }
 
 .home button:active { transform: translateY(3px); }
-.stage-picker { width: min(100%, 450px, max(150px, calc(70dvh - 157px))); }
-@media (orientation: landscape) and (max-height: 480px) {
+.home-actions {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+#play-two {
+  min-width: min(57vw, 290px);
+  font-size: clamp(23px, 5dvh, 42px);
+}
+#select-stage { min-height: 44px; margin-top: 6px; }
+@media (orientation: landscape) and (max-height: 580px) {
   .home {
     grid-template-columns: auto auto;
     justify-content: center;
@@ -304,39 +313,18 @@ main { position: relative; }
   }
   .home .logo { grid-column: 1; align-self: end; }
   .brand-example { grid-column: 1; align-self: start; }
-  .home .stage-picker h2 { font-size: clamp(1.125rem, 5.5dvh, 1.55rem); }
-  .stage-picker {
-    grid-area: 1 / 2 / span 2;
-    width: min(48vw, max(150px, calc(100dvh - 85px)));
-  }
+  .home-actions { grid-area: 1 / 2 / span 2; }
+  #play-two { min-width: min(34vw, 290px); }
 }
-.stage-picker h2 {
-  margin: 0 0 .3em;
-  font-size: clamp(1.125rem, 4.5vw, 1.55rem);
-  font-weight: 900;
-  line-height: 1.3;
-  text-shadow: 0 2px 0 white;
-}
-.stages, .choices {
+.choices {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(5px, 1.6dvw, 12px);
 }
-.stages button, .choice {
+.choice {
   min-height: 44px;
   border: 2px solid white;
   border-radius: clamp(12px, 2.5vw, 25px);
-}
-.stages button {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1;
-  padding: 0;
-  color: #213762;
-  background: linear-gradient(white, #edf6ff);
-  box-shadow: 0 4px 0 #558cc366;
-  font: 900 clamp(1.65rem, min(10vw, 10dvh), 4rem) / 1 ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
 }
 .game {
   --cell: clamp(10px, min(5.4dvw, 4.35dvh), 34px);
@@ -381,6 +369,32 @@ main { position: relative; }
 .settings-dialog h2 { margin: 0 0 8px; font-size: 1.2rem; }
 .settings-dialog form { margin-top: 10px; }
 .settings-dialog form[method="dialog"] { text-align: right; }
+#stage-picker {
+  width: min(calc(100% - 24px), 360px);
+  padding: clamp(10px, 2.5vw, 20px);
+  text-align: center;
+}
+.stages {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.stages .utility { min-height: 44px; padding: 0; }
+.stages [aria-pressed="true"] { background: #315aa2; color: white; }
+#stage-picker .stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.stage-actions button { min-height: 44px; }
+.stage-actions .primary { font-size: clamp(21px, 4vw, 28px); }
+@media (orientation: landscape) and (max-height: 320px) {
+  #stage-picker { padding-block: 10px; }
+  #stage-picker .stage-actions { margin-top: 8px; }
+}
 .answer-methods {
   display: grid;
   gap: 6px;
