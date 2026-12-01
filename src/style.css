@@ -327,11 +327,12 @@ main { position: relative; }
   border-radius: clamp(12px, 2.5vw, 25px);
 }
 .game {
+  --play-top: calc(max(10px, env(safe-area-inset-top)) + var(--control) + 12px);
   --cell: clamp(10px, min(5.4dvw, 4.35dvh), 34px);
   --column-gap: 4px;
   --choice-cell: clamp(5px, min(2.32dvw, 2.6dvh), 18px);
   row-gap: clamp(3px, 1.1dvh, 12px);
-  padding-block: calc(max(10px, env(safe-area-inset-top)) + var(--control) + 12px) max(12px, env(safe-area-inset-bottom));
+  padding-block: var(--play-top) max(12px, env(safe-area-inset-bottom));
 }
 .home-button span { font-size: 1.45em; line-height: 1; }
 
@@ -633,8 +634,10 @@ main { position: relative; }
   pointer-events: none;
 }
 .game.division-completed {
-  align-content: safe end;
-  padding-bottom: calc(max(12px, env(safe-area-inset-bottom)) + min(var(--division-bottom-room, 0px), 32dvh));
+  align-content: start;
+  padding-top: calc(var(--play-top) + min(var(--division-equation-offset, 0px),
+    max(0px, 100dvh - var(--division-required-height, 0px))));
+  padding-bottom: max(24px, calc(env(safe-area-inset-bottom) + 12px));
 }
 .division-completed .reward { display: none; }
 .division-completed .choices {
@@ -714,7 +717,7 @@ main { position: relative; }
 .result { color: #b82b71; font-size: min(9vw, 7.4dvh, 54px); text-shadow: 0 2px 0 white, 0 0 9px white; }
 .result span { color: #f5a51a; font-size: .75em; }
 .game:has(.next:not([hidden])) .feedback { display: none; }
-.game:has(.next:not([hidden])) { row-gap: clamp(8px, 2dvh, 22px); }
+.game:not(.division-completed):has(.next:not([hidden])) { row-gap: clamp(8px, 2dvh, 22px); }
 .division-completed .next { order: 1; }
 
 @media (orientation: landscape) and (max-height: 580px) {
@@ -736,6 +739,7 @@ main { position: relative; }
     grid-template-columns: minmax(0, 1fr);
   }
   .game.division-completed:has(.next:not([hidden])) { grid-template-areas: "equation choices" "next choices"; }
+  .division-completed .equation { align-self: start; }
   .next { grid-area: next; }
   .game:is([data-method="choices"], [data-method="input"]):has(.next[hidden]) {
     grid-template-areas: "equation choices" "feedback choices";

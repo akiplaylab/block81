@@ -423,6 +423,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.equal(await page.locator('.operation-settings').isVisible(), false);
         await close.click();
         const chosenTray = choice(answer).locator('.choice-blocks');
+        const equationBefore = await equation.boundingBox();
         assert.equal(await chosenTray.locator(':scope > .column').count(), answer);
         assert.equal(await chosenTray.locator('.tile').count(), answer);
         const playSlot = await slotStyle(chosenTray.locator('.tile').first());
@@ -481,6 +482,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
             await source.evaluate(element => getComputedStyle(element).backgroundImage));
           assert.match(await piece.evaluate(element => getComputedStyle(element, '::before').backgroundColor), /255, 255, 255/);
           await page.waitForFunction(() => window.divisionMotion.flights.length >= 5);
+          assert.equal((await flightOrder()).length, 5);
           await page.evaluate(() => window.divisionMotion.flights.slice(0, 5).forEach(({ animation }) => {
             animation.currentTime = animation.effect.getTiming().duration / 2;
           }));
@@ -526,8 +528,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const bounds = await rainbow.boundingBox();
         assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y >= 0 && bounds.y + bounds.height <= height);
         const nextBounds = await next.boundingBox();
-        assert.ok(nextBounds.y >= 0 && nextBounds.y + nextBounds.height <= height);
-        if (representative) assert.ok(Math.abs(bounds.y + bounds.height / 2 - slotBounds.y - slotBounds.height) < 12);
+        assert.ok(nextBounds.y >= 0 && nextBounds.y + nextBounds.height <= height - 23);
+        assert.ok(Math.abs((await equation.boundingBox()).y - equationBefore.y) < 12);
         assert.equal(await page.locator('.division-rainbow.popping').count(), reducedMotion === 'reduce' ? 0 : 1);
         assert.equal(await page.locator('.number-flyer').count(), 0);
         const [completion] = await history();
@@ -587,6 +589,51 @@ test('the board, retry, progression, offline play and preview isolation work in 
       } finally {
         await context.close();
       }
+    }
+  });
+
+  await t.test('division keeps the equation stable and briefly shows the last blue round on a narrow phone', async () => {
+    const viewport = { width: 375, height: 550 };
+    const context = await browser.newContext({ viewport, hasTouch: true });
+    try {
+      await context.addInitScript(() => {
+        Math.random = () => 3.5 / 9;
+        localStorage.setItem('block81.settings', JSON.stringify({ operation: 'division' }));
+      });
+      const page = await context.newPage();
+      await page.goto(origin + productionPath);
+      await page.locator('#play-two').click();
+      const equation = page.locator('.game .equation');
+      const next = page.locator('.next');
+      const before = await equation.boundingBox();
+      const directory = process.env.BLOCK81_DIVISION_SCREENSHOTS;
+      const screenshot = async phase => {
+        if (directory) await page.screenshot({ path: `${directory}/division-eight-${phase}.png` });
+      };
+      assert.equal(await equation.textContent(), '8 ÷ ? = 2');
+      await screenshot('before');
+      await page.locator('[data-choice="4"]').click();
+      await page.waitForFunction(() => {
+        const pieces = document.querySelectorAll('.division-piece');
+        return pieces.length > 1 && [...pieces].some(piece => piece.getAnimations().some(
+          animation => animation.currentTime > 20 && animation.currentTime < 110));
+      });
+      await screenshot('in-flight');
+      const settled = await page.waitForFunction(() => {
+        const filled = [...document.querySelectorAll('.choice-blocks .filled-slot')];
+        return filled.length === 8 && !document.querySelector('.column-color') &&
+          filled.every(tile => tile.querySelector('.division-piece'));
+      });
+      assert.equal(await settled.jsonValue(), true);
+      await screenshot('landed');
+      await next.waitFor();
+      assert.equal(await equation.textContent(), '8 ÷ 4 = 2');
+      assert.ok(Math.abs((await equation.boundingBox()).y - before.y) < 8);
+      const nextBounds = await next.boundingBox();
+      assert.ok(nextBounds.y + nextBounds.height <= viewport.height - 23);
+      await screenshot('completion');
+    } finally {
+      await context.close();
     }
   });
 

@@ -91,12 +91,16 @@ function blockDescription(operation: Operation, rows: number, columns: number) {
   return `たてに ${rows} こずつ、よこに ${columns} れつの ${kind}。${rows * columns} こ`;
 }
 
-function flyDivisionPiece(piece: HTMLElement, from: DOMRect) {
+function pause(duration: number) {
+  return new Promise(resolve => window.setTimeout(resolve, duration));
+}
+
+function flyDivisionPiece(piece: HTMLElement, from: DOMRect, duration: number) {
   const to = piece.getBoundingClientRect();
   return piece.animate([
     { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` },
     { transform: 'none' },
-  ], { duration: 170, easing: 'ease-in-out' }).finished;
+  ], { duration, easing: 'ease-in-out' }).finished;
 }
 
 async function flyAnswerNumber(source: HTMLElement, destination: HTMLElement) {
@@ -340,6 +344,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
   }
 
   function distributeBlocks(button: HTMLButtonElement, choice: Factor) {
+    const equationTop = equation.getBoundingClientRect().top;
     const tray = button.querySelector<HTMLElement>('.choice-blocks')!;
     const columns = [...tray.querySelectorAll<HTMLElement>(':scope > .column')];
     const supply = [...board.querySelectorAll<HTMLElement>(':scope > .column')];
@@ -356,7 +361,10 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
     for (const column of columns) {
       column.insertAdjacentHTML('beforeend', '<span class="tile"></span>'.repeat(size - 1));
     }
-    const interval = Math.min(54, Math.max(10, 640 / (count - 1)));
+    const roundBudget = Math.min(400, 1650 / Math.max(1, quotient));
+    const roundBreak = Math.min(34, roundBudget * .18);
+    const flightDuration = Math.min(145, (roundBudget - roundBreak) * (choice === 1 ? 1 : .55));
+    const interval = Math.min(48, (roundBudget - roundBreak - flightDuration) / Math.max(1, choice - 1));
     const transfers = Array.from({ length: count }, (_, index) => {
       const source = supply[index % supply.length].children[Math.floor(index / supply.length)] as HTMLElement;
       const slot = columns[index % choice].children[Math.floor(index / choice)] as HTMLElement;
@@ -369,15 +377,20 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       placed: null,
       async move() {
         const animate = !reduced.matches;
-        await Promise.all(transfers.map(async ({ source, slot, piece }, index) => {
-          if (animate && index) await new Promise(resolve => window.setTimeout(resolve, index * interval));
+        for (let start = 0; start < count; start += choice) {
+          const round = transfers.slice(start, start + choice);
+          await Promise.all(round.map(async ({ source, slot, piece }, index) => {
+            if (animate && index) await pause(index * interval);
+            if (currentScreen !== screen) return;
+            const origin = source.getBoundingClientRect();
+            source.style.visibility = 'hidden';
+            slot.append(piece);
+            if (animate) await flyDivisionPiece(piece, origin, flightDuration);
+            if (currentScreen === screen) slot.classList.add('filled-slot');
+          }));
           if (currentScreen !== screen) return;
-          const origin = source.getBoundingClientRect();
-          source.style.visibility = 'hidden';
-          slot.append(piece);
-          if (animate) await flyDivisionPiece(piece, origin);
-          if (currentScreen === screen) slot.classList.add('filled-slot');
-        }));
+          if (animate && start + choice < count) await pause(roundBreak);
+        }
       },
       showTrial() {
         for (const column of columns) {
@@ -390,6 +403,10 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
         board.setAttribute('aria-label', `${remainder} こ のこり`);
       },
       async complete(soundAnswer: number) {
+        if (!reduced.matches) {
+          await pause(160);
+          if (currentScreen !== screen) return;
+        }
         const group = document.createElement('span');
         group.className = 'division-rainbow solid blue-blocks';
         for (const { slot, piece } of transfers) {
@@ -412,7 +429,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
         }
         await colorColumns(columns, soundAnswer);
         if (currentScreen !== screen) return;
-        await settleDivisionReward(group);
+        await settleDivisionReward(group, equationTop);
       },
       clear() {
         transfers.forEach(({ source }) => { source.style.visibility = ''; });
@@ -427,8 +444,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
     };
   }
 
-  async function settleDivisionReward(group: HTMLElement) {
-    const from = group.getBoundingClientRect();
+  async function settleDivisionReward(group: HTMLElement, equationTop: number) {
     group.setAttribute('role', 'img');
     group.setAttribute('aria-label', `${stage} こずつ、${answer} れつの にじのブロック。${product} こ`);
     choicesPanel.removeAttribute('aria-label');
@@ -436,21 +452,16 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
     boardArea.hidden = true;
     game.classList.add('division-completed', 'settling-division');
     setCompletedLayout(true);
-    const lowest = group.getBoundingClientRect();
-    const centerY = (bounds: DOMRect) => bounds.top + bounds.height / 2;
-    const bottomRoom = Math.max(0, centerY(lowest) - centerY(from));
-    game.style.setProperty('--division-bottom-room', `${bottomRoom / window.innerHeight * 100}dvh`);
+    const offset = Math.max(0, equationTop - equation.getBoundingClientRect().top);
+    const bottom = Math.max(choicesPanel.getBoundingClientRect().bottom, next.getBoundingClientRect().bottom);
+    const paddingBottom = parseFloat(getComputedStyle(game).paddingBottom);
+    game.style.setProperty('--division-equation-offset', `${offset}px`);
+    game.style.setProperty('--division-required-height', `${bottom + paddingBottom}px`);
     if (reduced.matches) return;
-
-    const to = group.getBoundingClientRect();
-    const transition = { duration: 220, easing: 'cubic-bezier(.2,.7,.3,1)' };
     await group.animate([
-      {
-        translate: `${from.left + from.width / 2 - to.left - to.width / 2}px ${centerY(from) - centerY(to)}px`,
-        scale: `${from.width / to.width} ${from.height / to.height}`,
-      },
-      { translate: 'none', scale: 'none' },
-    ], transition).finished;
+      { opacity: .65, scale: .94 },
+      { opacity: 1, scale: 1 },
+    ], { duration: 120, easing: 'ease-out' }).finished;
   }
 
   function setCompletedLayout(completed: boolean) {
