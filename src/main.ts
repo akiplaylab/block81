@@ -407,6 +407,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
         const poolWidth = supply.length;
         const centerRow = (Math.ceil(product / poolWidth) - Math.ceil(remainder / poolWidth)) / 2;
         remaining.forEach((tile, index) => {
+          tile.classList.add('remainder-piece');
           const row = Math.floor(index / poolWidth);
           const column = index % poolWidth;
           tile.style.setProperty('--remainder-x', String(column - (count + index) % poolWidth));
@@ -449,6 +450,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       clear() {
         transfers.forEach(({ source }) => { source.style.visibility = ''; });
         remaining.forEach(tile => {
+          tile.classList.remove('remainder-piece');
           tile.style.removeProperty('--remainder-x');
           tile.style.removeProperty('--remainder-y');
         });

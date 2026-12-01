@@ -585,7 +585,8 @@ main { position: relative; }
   background: #f5fbffed;
   box-shadow: 0 5px 0 #77a2d752, 0 10px 24px #638bc635;
 }
-.choice-blocks, .placed, .preview-blocks {
+.choice-blocks, .placed, .preview-blocks,
+.division-trial .extra-slot > .division-piece, .division-remainder .remainder-piece {
   --light: #ffe49c;
   --mid: #ffbb4a;
   --dark: #ff9125;
