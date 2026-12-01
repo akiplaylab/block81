@@ -7,7 +7,17 @@ export function divideBlocks(total: number, destinations: Factor) {
 }
 
 export function divisionPoolWidth(total: number) {
-  return Math.min(total, Math.max(5, Math.ceil(Math.sqrt(total))));
+  const width = Math.min(total, Math.max(5, Math.ceil(Math.sqrt(total))));
+  if (total <= 5 || total % width !== 0) return width;
+
+  const fitsWithRemainder = (candidate: number) =>
+    candidate >= 2 && candidate <= 9 && total <= candidate * 9 && total % candidate !== 0;
+
+  for (let distance = 1; distance <= 7; distance++) {
+    if (fitsWithRemainder(width + distance)) return width + distance;
+    if (fitsWithRemainder(width - distance)) return width - distance;
+  }
+  return width;
 }
 
 export function formatEquation(operation: Operation, stage: Factor, product: number) {
