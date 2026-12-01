@@ -95,8 +95,7 @@ function pause(duration: number) {
   return new Promise(resolve => window.setTimeout(resolve, duration));
 }
 
-function flyDivisionPiece(piece: HTMLElement, from: DOMRect, duration: number) {
-  const to = piece.getBoundingClientRect();
+function flyDivisionPiece(piece: HTMLElement, from: DOMRect, to: DOMRect, duration: number) {
   return piece.animate([
     { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` },
     { transform: 'none' },
@@ -361,10 +360,9 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
     for (const column of columns) {
       column.insertAdjacentHTML('beforeend', '<span class="tile extra-slot"></span>'.repeat(extraRows));
     }
-    const roundBudget = Math.min(400, 1650 / Math.max(1, quotient));
-    const roundBreak = Math.min(34, roundBudget * .18);
-    const flightDuration = Math.min(145, (roundBudget - roundBreak) * (choice === 1 ? 1 : .55));
-    const interval = Math.min(48, (roundBudget - roundBreak - flightDuration) / Math.max(1, choice - 1));
+    const flightDuration = 300;
+    const distributionDuration = 480;
+    const rowInterval = Math.min(100, (distributionDuration - flightDuration) / Math.max(1, quotient - 1));
     const transfers = Array.from({ length: count }, (_, index) => {
       const source = supply[index % supply.length].children[Math.floor(index / supply.length)] as HTMLElement;
       const slot = columns[index % choice].children[Math.floor(index / choice)] as HTMLElement;
@@ -377,20 +375,24 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       placed: null,
       async move() {
         const animate = !reduced.matches;
-        for (let start = 0; start < count; start += choice) {
-          const round = transfers.slice(start, start + choice);
-          await Promise.all(round.map(async ({ source, slot, piece }, index) => {
-            if (animate && index) await pause(index * interval);
-            if (currentScreen !== screen) return;
-            const origin = source.getBoundingClientRect();
+        const bounds = animate ? transfers.map(({ source, slot }) => ({
+          from: source.getBoundingClientRect(),
+          to: slot.getBoundingClientRect(),
+        })) : [];
+        await Promise.all(Array.from({ length: quotient }, async (_, row) => {
+          if (animate && row > 0) await pause(row * rowInterval);
+          if (currentScreen !== screen) return;
+          const start = row * choice;
+          await Promise.all(transfers.slice(start, start + choice).map(async ({ source, slot, piece }, column) => {
             source.style.visibility = 'hidden';
             slot.append(piece);
-            if (animate) await flyDivisionPiece(piece, origin, flightDuration);
+            if (animate) {
+              const { from, to } = bounds[start + column];
+              await flyDivisionPiece(piece, from, to, flightDuration);
+            }
             if (currentScreen === screen) slot.classList.add('filled-slot');
           }));
-          if (currentScreen !== screen) return;
-          if (animate && start + choice < count) await pause(roundBreak);
-        }
+        }));
       },
       showTrial() {
         for (const column of columns) {

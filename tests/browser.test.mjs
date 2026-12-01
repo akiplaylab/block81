@@ -351,14 +351,22 @@ test('the board, retry, progression, offline play and preview isolation work in 
           await page.addInitScript(() => {
             const animate = Element.prototype.animate;
             window.divisionMotion = { flights: [], waveInTray: [], hold: false };
+            let batch = 0;
+            let startingRow = false;
             Element.prototype.animate = function (frames, options) {
               const animation = animate.call(this, frames, options);
               const motion = window.divisionMotion;
               if (this.matches('.division-piece')) {
+                if (!startingRow) {
+                  startingRow = true;
+                  batch++;
+                  queueMicrotask(() => { startingRow = false; });
+                }
                 const slot = this.parentElement;
                 const column = slot.parentElement;
                 motion.flights.push({
                   animation,
+                  batch,
                   row: Array.from(column.children).indexOf(slot),
                   column: Array.from(column.parentElement.children).indexOf(column),
                 });
@@ -490,8 +498,13 @@ test('the board, retry, progression, offline play and preview isolation work in 
           assert.equal(await piece.evaluate(element => getComputedStyle(element).backgroundImage),
             await source.evaluate(element => getComputedStyle(element).backgroundImage));
           assert.match(await piece.evaluate(element => getComputedStyle(element, '::before').backgroundColor), /255, 255, 255/);
-          await page.waitForFunction(() => window.divisionMotion.flights.length >= 5);
-          assert.equal((await flightOrder()).length, 5);
+          await page.waitForFunction(() => window.divisionMotion.flights.length === 10);
+          assert.deepEqual(await flightOrder(), distribution(5, 10));
+          assert.deepEqual(await page.evaluate(() => {
+            const batches = window.divisionMotion.flights.map(({ batch }) => batch);
+            return batches.map(batch => batch - batches[0]);
+          }), [...Array(5).fill(0), ...Array(5).fill(1)]);
+          assert.equal(await page.locator('.filled-slot').count(), 0);
           await page.evaluate(() => window.divisionMotion.flights.slice(0, 5).forEach(({ animation }) => {
             animation.currentTime = animation.effect.getTiming().duration / 2;
           }));
@@ -509,9 +522,11 @@ test('the board, retry, progression, offline play and preview isolation work in 
             [...column.children].map(tile => tile.classList.contains('filled-slot')))), Array.from({ length: 5 }, () => [true, false]));
           assert.equal(await equation.locator('.unknown').textContent(), '?');
           await screenshot('first-row');
-          await page.waitForFunction(() => window.divisionMotion.flights.length === 10);
-          assert.deepEqual(await flightOrder(), distribution(5, 10));
-          await page.evaluate(() => window.divisionMotion.flights.slice(5).forEach(({ animation }) => animation.finish()));
+          await page.evaluate(() => window.divisionMotion.flights.slice(5, 9).forEach(({ animation }) => animation.finish()));
+          assert.equal(await page.locator('.filled-slot').count(), 9);
+          assert.equal(await equation.locator('.unknown').textContent(), '?');
+          assert.equal(await landed.count(), 0);
+          await page.evaluate(() => window.divisionMotion.flights[9].animation.finish());
           await landed.waitFor();
           const location = await landed.locator('.tile').first().boundingBox();
           assert.ok(near(location.x, slotBounds.x) && near(location.y, slotBounds.y));
