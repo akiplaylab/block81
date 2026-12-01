@@ -1,4 +1,4 @@
-import { factors, type Factor, type makeQuestion } from './game';
+import { factors, type Factor, type makeQuestion, type Operation } from './game';
 
 export type Attempt = { selected: Factor; correct: boolean };
 
@@ -24,13 +24,14 @@ export function saveLastStage(base: string, stage: Factor) {
   }
 }
 
-export function saveMultiplicationCompletion(
+export function saveCompletion(
   base: string,
-  { stage, product, choices }: ReturnType<typeof makeQuestion>,
+  operation: Operation,
+  { stage, answer, product, choices }: ReturnType<typeof makeQuestion>,
   attempts: readonly Attempt[],
   startedAt: number,
 ) {
-  const key = `${storagePrefix(base)}.multiplication.stage${stage}.history`;
+  const key = `${storagePrefix(base)}.${operation}.stage${stage}.history`;
   try {
     const raw = localStorage.getItem(key);
     let saved: unknown;
@@ -41,9 +42,10 @@ export function saveMultiplicationCompletion(
     }
     const history = Array.isArray(saved) ? saved : [];
     history.push({
-      operation: 'multiplication',
-      first: stage,
+      operation,
+      first: operation === 'division' ? product : stage,
       product,
+      ...(operation === 'division' ? { divisor: answer, quotient: stage } : {}),
       choices,
       attempts,
       attemptCount: attempts.length,

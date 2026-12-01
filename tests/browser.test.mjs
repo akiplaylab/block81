@@ -308,6 +308,335 @@ test('the board, retry, progression, offline play and preview isolation work in 
     }
   });
 
+  await t.test('division distributes blocks, retries in every answer method, and keeps its own history', async () => {
+    let tenBlockPool;
+    for (const { width, height, stage, answer, reducedMotion } of [
+      { width: 320, height: 568, stage: 2, answer: 5, reducedMotion: 'no-preference' },
+      { width: 320, height: 568, stage: 5, answer: 2, reducedMotion: 'reduce' },
+      { width: 568, height: 320, stage: 9, answer: 9, reducedMotion: 'no-preference' },
+      { width: 320, height: 568, stage: 9, answer: 9, reducedMotion: 'no-preference' },
+      { width: 768, height: 1024, stage: 1, answer: 5, reducedMotion: 'no-preference' },
+      { width: 320, height: 568, stage: 9, answer: 1, reducedMotion: 'reduce' },
+      { width: 768, height: 1024, stage: 1, answer: 1, reducedMotion: 'reduce' },
+    ]) {
+      const context = await browser.newContext({ viewport: { width, height }, reducedMotion });
+      try {
+        const wrongChoices = answer === 2 ? [1, 5] : answer === 9 ? [1, 3]
+          : [answer === 5 ? 4 : 2, answer === 5 ? 6 : 3];
+        await context.addInitScript(({ answer, wrongChoices }) => {
+          const first = (answer - .5) / 9;
+          const pool = Array.from({ length: 9 }, (_, index) => index + 1).filter(value => value !== answer);
+          const next = wrongChoices.map(choice => {
+            const index = pool.indexOf(choice);
+            const random = (index + .5) / pool.length;
+            pool.splice(index, 1);
+            return random;
+          });
+          let call = 0;
+          Math.random = () => [first, ...next][call++ % 3];
+        }, { answer, wrongChoices });
+        const page = await context.newPage();
+        const gear = page.locator('#settings-open');
+        const close = page.locator('#settings-close');
+        const equation = page.locator('.game .equation');
+        const board = page.locator('.board');
+        const next = page.locator('.next');
+        const status = page.locator('.feedback [role="status"]');
+        const choice = number => page.locator(`[data-choice="${number}"]`);
+        const history = () => page.evaluate(stage =>
+          JSON.parse(localStorage.getItem(`block81.division.stage${stage}.history`)), stage);
+        const representative = stage === 2 && answer === 5;
+        if (representative) {
+          await page.addInitScript(() => {
+            const animate = Element.prototype.animate;
+            window.divisionMotion = { flights: [], waveInTray: [], hold: false };
+            Element.prototype.animate = function (frames, options) {
+              const animation = animate.call(this, frames, options);
+              const motion = window.divisionMotion;
+              if (this.matches('.division-piece')) {
+                const slot = this.parentElement;
+                const column = slot.parentElement;
+                motion.flights.push({
+                  animation,
+                  row: Array.from(column.children).indexOf(slot),
+                  column: Array.from(column.parentElement.children).indexOf(column),
+                });
+                if (motion.hold) {
+                  animation.pause();
+                  animation.currentTime = 0;
+                }
+              }
+              if (motion.hold && this.matches('.division-rainbow') && frames[0].gap) {
+                motion.spread = animation;
+                animation.pause();
+                animation.currentTime = 0;
+              }
+              if (this.matches('.column-color')) {
+                motion.waveInTray.push(Boolean(this.closest('[data-choice="5"] .choice-blocks')));
+              }
+              return animation;
+            };
+          });
+        }
+        const screenshot = async phase => {
+          const directory = process.env.BLOCK81_DIVISION_SCREENSHOTS;
+          if (representative && directory) {
+            await page.screenshot({
+              path: `${directory}/division-${phase}.png`,
+              animations: phase === 'completion' ? 'disabled' : 'allow',
+            });
+          }
+        };
+        const visibleSupply = board.locator(':scope > .column > .tile:visible');
+        const slotStyle = slot => slot.evaluate(element => ({
+          fill: getComputedStyle(element).backgroundColor,
+          rim: getComputedStyle(element).boxShadow,
+        }));
+        const distribution = (columns, count) => Array.from({ length: count }, (_, index) =>
+          [Math.floor(index / columns), index % columns]);
+        const flightOrder = () => page.evaluate(() =>
+          window.divisionMotion.flights.map(({ row, column }) => [row, column]));
+        await page.goto(origin + productionPath);
+        if (representative) await waitForReady(page);
+        await gear.click();
+        await page.locator('.operations label').filter({ hasText: 'わりざん' }).click();
+        assert.deepEqual(await page.locator('.method-preview > span:first-child').allTextContents(),
+          Array(3).fill('10 ÷ ? = 2'));
+        assert.equal(await page.locator('.preview-board.division-supply .tile').count(), 10);
+        assert.equal(await page.locator('.preview-blocks.division-slots .tile').count(), 15);
+        const previewSlot = await slotStyle(page.locator('.preview-blocks.division-slots .tile').first());
+        assert.match(previewSlot.rim, /inset/);
+        await close.click();
+        assert.equal(await page.locator('.home .equation').textContent(), '10 ÷ ? = 2');
+        assert.equal(await page.locator('.brand-blocks.division-supply .tile').count(), 10);
+        await page.reload();
+        assert.equal(await page.locator('.home .equation').textContent(), '10 ÷ ? = 2');
+        await startStage(page, stage);
+        assert.equal(await equation.textContent(), `${stage * answer} ÷ ? = ${stage}`);
+        if (stage * answer === 10) {
+          const shape = await board.locator(':scope > .column').evaluateAll(columns =>
+            columns.map(column => column.children.length));
+          if (tenBlockPool) assert.deepEqual(shape, tenBlockPool);
+          else tenBlockPool = shape;
+        }
+        await gear.click();
+        assert.equal(await page.locator('.operation-settings').isVisible(), false);
+        await close.click();
+        const chosenTray = choice(answer).locator('.choice-blocks');
+        const equationBefore = await equation.boundingBox();
+        assert.equal(await chosenTray.locator(':scope > .column').count(), answer);
+        assert.equal(await chosenTray.locator('.tile').count(), answer);
+        const playSlot = await slotStyle(chosenTray.locator('.tile').first());
+        assert.deepEqual(playSlot, previewSlot);
+        await screenshot('before');
+
+        for (const wrong of wrongChoices) {
+          await choice(wrong).click();
+          await status.filter({ hasText: wrong < answer ? 'ちょっと たりないね' : 'ちょっと おおいね' }).waitFor();
+          const quotient = Math.floor(stage * answer / wrong);
+          const filled = quotient * wrong;
+          assert.equal(await visibleSupply.count(), stage * answer - filled);
+          assert.equal(await choice(wrong).locator('.filled-slot > .division-piece').count(), filled);
+          assert.deepEqual(await choice(wrong).locator('.trial-quotient').allTextContents(), Array(wrong).fill(String(quotient)));
+          const groups = await choice(wrong).locator('.choice-blocks > .column').evaluateAll(columns =>
+            columns.map(column => column.querySelectorAll('.filled-slot').length));
+          assert.deepEqual(groups, Array(wrong).fill(quotient));
+          const wrongBounds = await choice(wrong).locator('.choice-blocks').boundingBox();
+          assert.ok(wrongBounds.x >= 0 && wrongBounds.x + wrongBounds.width <= width &&
+            wrongBounds.y >= 0 && wrongBounds.y + wrongBounds.height <= height);
+          if (representative) {
+            assert.deepEqual(await flightOrder(), distribution(wrong, filled));
+            await page.evaluate(() => { window.divisionMotion.flights = []; });
+            await screenshot(`answer-${wrong}`);
+          }
+          if (quotient > 9) {
+            await status.filter({ hasText: 'ちょっと たりないね' }).waitFor({ state: 'hidden' });
+            assert.equal(await visibleSupply.count(), stage * answer);
+            assert.equal(await choice(wrong).locator('.choice-blocks .tile').count(), wrong);
+          }
+          assert.equal(await equation.locator('.unknown').textContent(), '?');
+        }
+
+        const source = board.locator(':scope > .column > .tile').first();
+        const landed = chosenTray.locator('.division-rainbow');
+        const rainbow = page.locator('.choices > .division-rainbow');
+        let originBounds;
+        let slotBounds;
+        if (representative) {
+          await status.filter({ hasText: 'ちょっと おおいね' }).waitFor({ state: 'hidden' });
+          assert.equal(await page.locator('.filled-slot').count(), 0);
+          assert.equal(await visibleSupply.count(), 10);
+          await page.evaluate(() => { window.divisionMotion.hold = true; });
+        }
+        await choice(answer).click();
+        if (representative) {
+          const near = (a, b) => Math.abs(a - b) < 1;
+          const piece = chosenTray.locator('.division-piece').first();
+          originBounds = await source.evaluate(tile => tile.getBoundingClientRect().toJSON());
+          slotBounds = await chosenTray.locator('.tile').first().boundingBox();
+          const start = await piece.boundingBox();
+          assert.ok(near(start.x, originBounds.x) && near(start.y, originBounds.y));
+          assert.equal(await source.isVisible(), false);
+          assert.equal(await page.locator('.filled-slot').count(), 0);
+          assert.equal(await piece.evaluate(element => getComputedStyle(element).backgroundImage),
+            await source.evaluate(element => getComputedStyle(element).backgroundImage));
+          assert.match(await piece.evaluate(element => getComputedStyle(element, '::before').backgroundColor), /255, 255, 255/);
+          await page.waitForFunction(() => window.divisionMotion.flights.length >= 5);
+          assert.equal((await flightOrder()).length, 5);
+          await page.evaluate(() => window.divisionMotion.flights.slice(0, 5).forEach(({ animation }) => {
+            animation.currentTime = animation.effect.getTiming().duration / 2;
+          }));
+          const midpoint = await piece.boundingBox();
+          assert.ok(midpoint.y > originBounds.y && midpoint.y < slotBounds.y);
+          assert.ok(midpoint.x > Math.min(originBounds.x, slotBounds.x) && midpoint.x < Math.max(originBounds.x, slotBounds.x));
+          assert.equal(await page.evaluate(() => {
+            const supply = [...document.querySelectorAll('.board.division-supply .tile')];
+            return supply.filter(tile => getComputedStyle(tile).visibility === 'visible').length +
+              document.querySelectorAll('.division-piece').length;
+          }), 10);
+          await screenshot('in-flight');
+          await page.evaluate(() => window.divisionMotion.flights.slice(0, 5).forEach(({ animation }) => animation.finish()));
+          assert.deepEqual(await chosenTray.locator(':scope > .column').evaluateAll(columns => columns.map(column =>
+            [...column.children].map(tile => tile.classList.contains('filled-slot')))), Array.from({ length: 5 }, () => [true, false]));
+          assert.equal(await equation.locator('.unknown').textContent(), '?');
+          await screenshot('first-row');
+          await page.waitForFunction(() => window.divisionMotion.flights.length === 10);
+          assert.deepEqual(await flightOrder(), distribution(5, 10));
+          await page.evaluate(() => window.divisionMotion.flights.slice(5).forEach(({ animation }) => animation.finish()));
+          await landed.waitFor();
+          const location = await landed.locator('.tile').first().boundingBox();
+          assert.ok(near(location.x, slotBounds.x) && near(location.y, slotBounds.y));
+          assert.equal(await equation.locator('.unknown').textContent(), '5');
+          await screenshot('landed');
+          await page.evaluate(() => window.divisionMotion.spread.finish());
+        }
+        await next.waitFor();
+        assert.equal(await equation.textContent(), `${stage * answer} ÷ ${answer} = ${stage}`);
+        assert.equal(await board.locator('.division-piece').count(), 0);
+        if (representative) {
+          assert.deepEqual(await page.evaluate(() => ({
+            flights: window.divisionMotion.flights.length,
+            wave: window.divisionMotion.waveInTray,
+          })), { flights: 10, wave: Array(5).fill(true) });
+          await page.evaluate(() => { window.divisionMotion.hold = false; });
+        }
+        assert.deepEqual(await rainbow.locator('.quotient').allTextContents(), Array(answer).fill(String(stage)));
+        assert.deepEqual(await rainbow.locator('.column-color').evaluateAll(colors => colors.map(color =>
+          [color.style.backgroundSize, color.style.backgroundPositionX])),
+        Array.from({ length: answer }, (_, index) => [`${answer * 100}% 100%`,
+          answer === 1 ? '0%' : `${Number((index * 100 / (answer - 1)).toPrecision(6))}%`]));
+        const bounds = await rainbow.boundingBox();
+        assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y >= 0 && bounds.y + bounds.height <= height);
+        const nextBounds = await next.boundingBox();
+        assert.ok(nextBounds.y >= 0 && nextBounds.y + nextBounds.height <= height - 23);
+        assert.ok(Math.abs((await equation.boundingBox()).y - equationBefore.y) < 12);
+        assert.equal(await page.locator('.division-rainbow.popping').count(), reducedMotion === 'reduce' ? 0 : 1);
+        assert.equal(await page.locator('.number-flyer').count(), 0);
+        const [completion] = await history();
+        assert.deepEqual([completion.operation, completion.first, completion.divisor, completion.quotient],
+          ['division', stage * answer, answer, stage]);
+        assert.deepEqual(completion.attempts, [...wrongChoices, answer].map(selected => ({ selected, correct: selected === answer })));
+        await screenshot('completion');
+
+        for (const method of ['choices', 'input']) {
+          await next.click();
+          await gear.click();
+          await page.locator(`[name="answer-method"][value="${method}"]`).check();
+          await close.click();
+          assert.equal(await board.isVisible(), false);
+          const submit = async number => method === 'input' ? page.keyboard.press(String(number)) : choice(number).click();
+          await submit(wrongChoices[0]);
+          await status.filter({ hasText: wrongChoices[0] < answer ? 'ちょっと たりないね' : 'ちょっと おおいね' }).waitFor();
+          await submit(answer);
+          await next.waitFor();
+          assert.equal(await equation.locator('.unknown').textContent(), String(answer));
+          assert.equal(await rainbow.count(), 0);
+        }
+        assert.equal((await history()).length, 3);
+        assert.equal(await page.evaluate(stage => localStorage.getItem(`block81.multiplication.stage${stage}.history`), stage), null);
+        if (representative) {
+          await next.click();
+          await gear.click();
+          await page.locator('[name="answer-method"][value="blocks"]').check();
+          await close.click();
+          await choice(4).click();
+          await gear.click();
+          await page.locator('[name="answer-method"][value="choices"]').check();
+          await close.click();
+          await board.waitFor({ state: 'hidden' });
+          assert.equal(await page.locator('.filled-slot').count(), 0);
+          await gear.click();
+          await page.locator('[name="answer-method"][value="blocks"]').check();
+          await close.click();
+          await choice(5).click();
+          await page.locator('.home-button').dispatchEvent('click');
+          await startStage(page, stage);
+          assert.equal(await equation.textContent(), '10 ÷ ? = 2');
+          assert.equal(await page.locator('.filled-slot').count(), 0);
+        }
+        await page.locator('.home-button').click();
+        if (representative) {
+          await context.setOffline(true);
+          await page.reload();
+          assert.equal(await page.locator('.home .equation').textContent(), '10 ÷ ? = 2');
+        }
+        await gear.click();
+        await page.locator('#reset-open').click();
+        await page.locator('#reset-confirm').click();
+        await close.click();
+        assert.equal(await page.locator('.home .equation').textContent(), '2 × ? = 10');
+        assert.equal((await history()).length, 3);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  await t.test('division keeps the equation stable and briefly shows the last blue round on a narrow phone', async () => {
+    const viewport = { width: 375, height: 550 };
+    const context = await browser.newContext({ viewport, hasTouch: true });
+    try {
+      await context.addInitScript(() => {
+        Math.random = () => 3.5 / 9;
+        localStorage.setItem('block81.settings', JSON.stringify({ operation: 'division' }));
+      });
+      const page = await context.newPage();
+      await page.goto(origin + productionPath);
+      await page.locator('#play-two').click();
+      const equation = page.locator('.game .equation');
+      const next = page.locator('.next');
+      const before = await equation.boundingBox();
+      const directory = process.env.BLOCK81_DIVISION_SCREENSHOTS;
+      const screenshot = async phase => {
+        if (directory) await page.screenshot({ path: `${directory}/division-eight-${phase}.png` });
+      };
+      assert.equal(await equation.textContent(), '8 ÷ ? = 2');
+      await screenshot('before');
+      await page.locator('[data-choice="4"]').click();
+      await page.waitForFunction(() => {
+        const pieces = document.querySelectorAll('.division-piece');
+        return pieces.length > 1 && [...pieces].some(piece => piece.getAnimations().some(
+          animation => animation.currentTime > 20 && animation.currentTime < 110));
+      });
+      await screenshot('in-flight');
+      const settled = await page.waitForFunction(() => {
+        const filled = [...document.querySelectorAll('.choice-blocks .filled-slot')];
+        return filled.length === 8 && !document.querySelector('.column-color') &&
+          filled.every(tile => tile.querySelector('.division-piece'));
+      });
+      assert.equal(await settled.jsonValue(), true);
+      await screenshot('landed');
+      await next.waitFor();
+      assert.equal(await equation.textContent(), '8 ÷ 4 = 2');
+      assert.ok(Math.abs((await equation.boundingBox()).y - before.y) < 8);
+      const nextBounds = await next.boundingBox();
+      assert.ok(nextBounds.y + nextBounds.height <= viewport.height - 23);
+      await screenshot('completion');
+    } finally {
+      await context.close();
+    }
+  });
+
   await t.test('answer methods preserve the round and history, including offline play', async () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
     try {
@@ -508,8 +837,9 @@ test('the board, retry, progression, offline play and preview isolation work in 
       }
 
       await page.locator('#settings-open').click();
-      assert.equal(await page.getByRole('radio').count(), 3);
+      assert.equal(await page.getByRole('group', { name: 'こたえかた' }).getByRole('radio').count(), 3);
       assert.equal(await page.getByRole('radio', { name: 'ブロックつき' }).isChecked(), true);
+      assert.equal(await page.getByRole('radio', { name: 'かけざん' }).isChecked(), true);
       await page.locator('#settings-close').click();
       for (let stage = 1; stage <= 9; stage++) {
         await startStage(page, stage);
@@ -1112,7 +1442,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
       await page.evaluate(() => localStorage.setItem('block81.settings', JSON.stringify({ sound: true, speed: 'normal' })));
       await page.reload();
       await gear.click();
-      assert.equal(await dialog.getByRole('radio').count(), 3);
+      assert.equal(await dialog.getByRole('group', { name: 'こたえかた' }).getByRole('radio').count(), 3);
+      assert.equal(await dialog.getByRole('radio', { name: 'かけざん' }).isChecked(), true);
       assert.equal(await sound.getAttribute('aria-pressed'), 'true');
       await close();
       assert.equal(await gear.evaluate(button => button === document.activeElement), true);
@@ -1123,7 +1454,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       assert.equal(await reset.count(), 0);
       await sound.click();
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('block81.settings'))), {
-        sound: false, answerMethod: 'blocks',
+        sound: false, answerMethod: 'blocks', operation: 'multiplication',
       });
       await next.waitFor();
       assert.equal(await dialog.evaluate(d => d.contains(document.activeElement)), true);
@@ -1204,7 +1535,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       assert.equal(await page.evaluate(key => localStorage.getItem(key), historyKey), history);
       await sound.click();
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('block81.settings'))),
-        { sound: true, answerMethod: 'choices' });
+        { sound: true, answerMethod: 'choices', operation: 'multiplication' });
       await close();
       await startStage(page, 9);
       assert.equal(await page.locator('.game .first').textContent(), '9');
