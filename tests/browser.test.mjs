@@ -310,6 +310,10 @@ test('the board, retry, progression, offline play and preview isolation work in 
 
   await t.test('division distributes blocks, retries in every answer method, and keeps its own history', async () => {
     const tenBlockPool = [2, 2, 2, 2, 1, 1];
+    const blue = '#2bacf4';
+    const orange = '#ffbb4a';
+    const blockColors = locator => locator.evaluateAll(blocks =>
+      blocks.map(block => getComputedStyle(block).getPropertyValue('--mid').trim()));
     const columnHeights = pool => pool.locator(':scope > .column').evaluateAll(columns =>
       columns.map(column => column.children.length));
     for (const { width, height, stage, answer, reducedMotion, wrongChoices } of [
@@ -320,7 +324,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       { width: 320, height: 568, stage: 9, answer: 9, reducedMotion: 'no-preference' },
       { width: 768, height: 1024, stage: 1, answer: 5, reducedMotion: 'no-preference' },
       { width: 320, height: 568, stage: 9, answer: 1, reducedMotion: 'reduce' },
-      { width: 768, height: 1024, stage: 1, answer: 1, reducedMotion: 'reduce' },
+      { width: 320, height: 568, stage: 1, answer: 1, reducedMotion: 'reduce' },
       { width: 320, height: 568, stage: 2, answer: 6, reducedMotion: 'reduce', wrongChoices: [3, 8] },
       { width: 320, height: 568, stage: 2, answer: 7, reducedMotion: 'no-preference', wrongChoices: [3, 8] },
       { width: 375, height: 812, stage: 5, answer: 5, reducedMotion: 'no-preference', wrongChoices: [4, 6] },
@@ -375,6 +379,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
                   batch,
                   row: Array.from(column.children).indexOf(slot),
                   column: Array.from(column.parentElement.children).indexOf(column),
+                  color: getComputedStyle(this).getPropertyValue('--mid').trim(),
                 });
                 if (motion.hold) {
                   animation.pause();
@@ -447,6 +452,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const playSlot = await slotStyle(chosenTray.locator('.tile').first());
         assert.deepEqual(playSlot, previewSlot);
         const initialSupply = await supplyPositions();
+        assert.deepEqual(await blockColors(visibleSupply), Array(stage * answer).fill(blue));
         const supplyGap = await board.evaluate(element => Number.parseFloat(getComputedStyle(element).columnGap));
         await screenshot('before');
 
@@ -462,6 +468,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           assert.equal(await choice(wrong).getAttribute('aria-label'), description);
           assert.equal(await board.getAttribute('aria-label'), `${remainder} こ のこり`);
           assert.equal(await visibleSupply.count(), remainder);
+          assert.deepEqual(await blockColors(visibleSupply), Array(remainder).fill(orange));
           await board.evaluate(async element => {
             await Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished));
           });
@@ -514,11 +521,17 @@ test('the board, retry, progression, offline play and preview isolation work in 
             Math.max(0, stage - quotient) * wrong);
           assert.equal(await choice(wrong).locator('.extra-slot.filled-slot').count(),
             Math.max(0, quotient - stage) * wrong);
+          assert.deepEqual(await blockColors(trial.locator('.extra-slot > .division-piece')),
+            Array(Math.max(0, quotient - stage) * wrong).fill(orange));
+          assert.deepEqual(await blockColors(trial.locator('.tile:not(.extra-slot) > .division-piece')),
+            Array(Math.min(stage, quotient) * wrong).fill(blue));
           const wrongBounds = await trial.boundingBox();
           assert.ok(wrongBounds.x >= 0 && wrongBounds.x + wrongBounds.width <= width &&
             wrongBounds.y >= 0 && wrongBounds.y + wrongBounds.height <= height);
           if (representative) {
             assert.deepEqual(await flightOrder(), distribution(wrong, filled));
+            assert.deepEqual(await page.evaluate(() => window.divisionMotion.flights.map(({ color }) => color)),
+              Array(filled).fill(blue));
             await page.evaluate(() => { window.divisionMotion.flights = []; });
             await screenshot(`answer-${wrong}`);
           }
@@ -544,6 +557,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           await page.locator('.division-trial').waitFor({ state: 'detached' });
           assert.equal(await page.locator('.filled-slot').count(), 0);
           assert.equal(await visibleSupply.count(), 10);
+          assert.deepEqual(await blockColors(visibleSupply), Array(10).fill(blue));
           assert.deepEqual(await supplyPositions(), initialSupply);
           await page.evaluate(() => { window.divisionMotion.hold = true; });
         }
@@ -651,6 +665,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           await close.click();
           await board.waitFor({ state: 'hidden' });
           assert.equal(await page.locator('.filled-slot').count(), 0);
+          assert.equal(await page.locator('.remainder-piece').count(), 0);
           assert.equal(await page.locator('.division-trial, .division-remainder').count(), 0);
           await gear.click();
           await page.locator('[name="answer-method"][value="blocks"]').check();
@@ -660,6 +675,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           await startStage(page, stage);
           assert.equal(await equation.textContent(), '10 ÷ ? = 2');
           assert.equal(await page.locator('.filled-slot').count(), 0);
+          assert.deepEqual(await blockColors(visibleSupply), Array(10).fill(blue));
         }
         await page.locator('.home-button').click();
         if (representative) {
