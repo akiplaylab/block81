@@ -350,12 +350,17 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
     const { quotient, remainder } = divideBlocks(product, choice);
     const extraRows = Math.max(0, quotient - stage);
     const count = product - remainder;
+    const sources = Array.from({ length: product }, (_, index) =>
+      supply[index % supply.length].children[Math.floor(index / supply.length)] as HTMLElement);
+    const remaining = sources.slice(count);
     if (quotient > 9) {
       const width = Math.ceil(Math.sqrt(extraRows));
       tray.style.setProperty('--tray-width', String(width));
       tray.style.setProperty('--tray-cells', String(width * choice));
       button.classList.add('expanded-trial');
       choicesPanel.classList.add('expanded-tray');
+      columns.forEach((column, index) =>
+        column.style.setProperty('--template-offset', String(((choice - 1) / 2 - index) * (width - 1))));
     }
     for (const column of columns) {
       column.insertAdjacentHTML('beforeend', '<span class="tile extra-slot"></span>'.repeat(extraRows));
@@ -364,7 +369,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
     const distributionDuration = 480;
     const rowInterval = Math.min(100, (distributionDuration - flightDuration) / Math.max(1, quotient - 1));
     const transfers = Array.from({ length: count }, (_, index) => {
-      const source = supply[index % supply.length].children[Math.floor(index / supply.length)] as HTMLElement;
+      const source = sources[index];
       const slot = columns[index % choice].children[Math.floor(index / choice)] as HTMLElement;
       const piece = document.createElement('span');
       piece.className = 'division-piece';
@@ -396,14 +401,18 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       },
       showTrial() {
         tray.style.setProperty('--template-rows', String(stage));
+        tray.style.setProperty('--template-columns', String(choice));
         button.classList.add('division-trial');
         board.classList.toggle('division-remainder', remainder > 0);
-        for (const column of columns) {
-          const label = document.createElement('span');
-          label.className = 'trial-quotient';
-          label.textContent = String(quotient);
-          column.append(label);
-        }
+        const poolWidth = supply.length;
+        const centerRow = (Math.ceil(product / poolWidth) - Math.ceil(remainder / poolWidth)) / 2;
+        remaining.forEach((tile, index) => {
+          const row = Math.floor(index / poolWidth);
+          const rowWidth = Math.min(poolWidth, remainder - row * poolWidth);
+          const column = index % poolWidth + (poolWidth - rowWidth) / 2;
+          tile.style.setProperty('--remainder-x', String(column - (count + index) % poolWidth));
+          tile.style.setProperty('--remainder-y', String(centerRow + row - Math.floor((count + index) / poolWidth)));
+        });
         const description = `${choiceLabel(choice)}に わけると ${quotient} こずつ。みほんは ${stage} こずつ。のこり ${remainder} こ。`;
         button.setAttribute('aria-label', description);
         board.setAttribute('aria-label', `${remainder} こ のこり`);
@@ -440,7 +449,12 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       },
       clear() {
         transfers.forEach(({ source }) => { source.style.visibility = ''; });
+        remaining.forEach(tile => {
+          tile.style.removeProperty('--remainder-x');
+          tile.style.removeProperty('--remainder-y');
+        });
         tray.style.removeProperty('--template-rows');
+        tray.style.removeProperty('--template-columns');
         tray.style.removeProperty('--tray-width');
         tray.style.removeProperty('--tray-cells');
         button.classList.remove('expanded-trial', 'division-trial');

@@ -321,6 +321,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       { width: 768, height: 1024, stage: 1, answer: 5, reducedMotion: 'no-preference' },
       { width: 320, height: 568, stage: 9, answer: 1, reducedMotion: 'reduce' },
       { width: 768, height: 1024, stage: 1, answer: 1, reducedMotion: 'reduce' },
+      { width: 320, height: 568, stage: 2, answer: 6, reducedMotion: 'reduce', wrongChoices: [3, 8] },
       { width: 375, height: 812, stage: 5, answer: 5, reducedMotion: 'no-preference', wrongChoices: [4, 6] },
       { width: 812, height: 375, stage: 4, answer: 6, reducedMotion: 'reduce', wrongChoices: [3, 8] },
     ]) {
@@ -401,6 +402,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
           }
         };
         const visibleSupply = board.locator(':scope > .column > .tile:visible');
+        const supplyPositions = () => visibleSupply.evaluateAll(tiles =>
+          tiles.map(tile => { const { x, y } = tile.getBoundingClientRect(); return [x, y]; }));
         const slotStyle = slot => slot.evaluate(element => ({
           fill: getComputedStyle(element).backgroundColor,
           rim: getComputedStyle(element).boxShadow,
@@ -442,6 +445,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
         }
         const playSlot = await slotStyle(chosenTray.locator('.tile').first());
         assert.deepEqual(playSlot, previewSlot);
+        const initialSupply = await supplyPositions();
+        const supplyGap = await board.evaluate(element => Number.parseFloat(getComputedStyle(element).columnGap));
         await screenshot('before');
 
         for (const wrong of retryChoices) {
@@ -456,21 +461,48 @@ test('the board, retry, progression, offline play and preview isolation work in 
           assert.equal(await choice(wrong).getAttribute('aria-label'), description);
           assert.equal(await board.getAttribute('aria-label'), `${remainder} こ のこり`);
           assert.equal(await visibleSupply.count(), remainder);
-          assert.equal(await board.locator('.tile:visible').evaluateAll(tiles =>
-            tiles.filter(tile => getComputedStyle(tile).outlineStyle === 'solid').length), remainder);
-          const frame = await trial.locator('.column').first().evaluate(column => {
-            const style = getComputedStyle(column, '::after');
-            const template = [...column.querySelectorAll('.tile:not(.extra-slot)')];
-            return {
-              style: style.borderTopStyle,
-              height: Number.parseFloat(style.height),
-              templateHeight: template.at(-1).getBoundingClientRect().bottom - template[0].getBoundingClientRect().top,
-            };
+          await board.evaluate(async element => {
+            await Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished));
           });
-          assert.equal(frame.style, 'solid');
-          assert.ok(Math.abs(frame.height - frame.templateHeight) < 1);
+          const packed = await visibleSupply.evaluateAll(tiles => tiles.map(tile => {
+            const { x, y, width } = tile.getBoundingClientRect();
+            return { x, y, width, outline: getComputedStyle(tile).outlineStyle };
+          }));
+          const boardBounds = await board.boundingBox();
+          assert.ok(packed.every(tile => tile.outline === 'none'));
+          const rows = [];
+          for (const tile of packed) {
+            const row = rows.find(tiles => Math.abs(tile.y - tiles[0].y) < 1);
+            if (row) row.push(tile);
+            else rows.push([tile]);
+          }
+          for (const tiles of rows) {
+            tiles.sort((a, b) => a.x - b.x);
+            assert.ok(Math.abs((tiles[0].x + tiles.at(-1).x + tiles.at(-1).width) / 2 -
+              (boardBounds.x + boardBounds.width / 2)) < 1, `${stage * answer} ÷ ${wrong} at ${width} × ${height}: ${JSON.stringify(packed)}`);
+            assert.ok(tiles.slice(1).every((tile, index) =>
+              Math.abs(tile.x - tiles[index].x - tile.width - supplyGap) < 1));
+          }
+          assert.equal(rows.length,
+            Math.ceil(remainder / await board.locator(':scope > .column').count()));
+          const backdrop = await trial.evaluate((element, stage) => {
+            const style = getComputedStyle(element, '::before');
+            const cells = [...element.querySelectorAll('.tile:not(.extra-slot)')].map(tile => tile.getBoundingClientRect());
+            return {
+              color: style.backgroundColor,
+              border: style.borderTopStyle,
+              height: Number.parseFloat(style.height),
+              width: Number.parseFloat(style.width),
+              templateHeight: cells[stage - 1].bottom - cells[0].top,
+              templateWidth: cells.at(-1).right - cells[0].left,
+            };
+          }, stage);
+          assert.equal(backdrop.color, 'rgb(214, 234, 255)');
+          assert.equal(backdrop.border, 'none');
+          assert.ok(Math.abs(backdrop.height - backdrop.templateHeight) < 1);
+          assert.ok(Math.abs(backdrop.width - backdrop.templateWidth) < 1);
           assert.equal(await choice(wrong).locator('.filled-slot > .division-piece').count(), filled);
-          assert.deepEqual(await choice(wrong).locator('.trial-quotient').allTextContents(), Array(wrong).fill(String(quotient)));
+          assert.equal((await choice(wrong).textContent()).trim(), String(wrong));
           const groups = await choice(wrong).locator('.choice-blocks > .column').evaluateAll(columns =>
             columns.map(column => column.querySelectorAll('.filled-slot').length));
           assert.deepEqual(groups, Array(wrong).fill(quotient));
@@ -490,7 +522,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           assert.ok(retryBounds && retryBounds.x >= 0 && retryBounds.x + retryBounds.width <= width &&
             retryBounds.y >= 0 && retryBounds.y + retryBounds.height <= height);
           if (quotient > 9 && width !== 320) {
-            await choice(wrong).locator('.trial-quotient').first().waitFor({ state: 'detached' });
+            await page.locator('.division-trial').waitFor({ state: 'detached' });
             assert.equal(await visibleSupply.count(), stage * answer);
             assert.equal(await choice(wrong).locator('.choice-blocks .tile').count(), stage * wrong);
             assert.equal(await page.locator('.division-trial, .division-remainder, .expanded-tray').count(), 0);
@@ -508,6 +540,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           await page.locator('.division-trial').waitFor({ state: 'detached' });
           assert.equal(await page.locator('.filled-slot').count(), 0);
           assert.equal(await visibleSupply.count(), 10);
+          assert.deepEqual(await supplyPositions(), initialSupply);
           await page.evaluate(() => { window.divisionMotion.hold = true; });
         }
         await choice(answer).click();
