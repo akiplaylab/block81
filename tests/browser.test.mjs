@@ -312,6 +312,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
     let tenBlockPool;
     for (const { width, height, stage, answer, reducedMotion } of [
       { width: 320, height: 568, stage: 2, answer: 5, reducedMotion: 'no-preference' },
+      { width: 320, height: 568, stage: 3, answer: 9, reducedMotion: 'no-preference' },
       { width: 320, height: 568, stage: 5, answer: 2, reducedMotion: 'reduce' },
       { width: 568, height: 320, stage: 9, answer: 9, reducedMotion: 'no-preference' },
       { width: 320, height: 568, stage: 9, answer: 9, reducedMotion: 'no-preference' },
@@ -425,7 +426,11 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const chosenTray = choice(answer).locator('.choice-blocks');
         const equationBefore = await equation.boundingBox();
         assert.equal(await chosenTray.locator(':scope > .column').count(), answer);
-        assert.equal(await chosenTray.locator('.tile').count(), answer);
+        for (const candidate of [answer, ...wrongChoices]) {
+          const heights = await choice(candidate).locator('.choice-blocks > .column').evaluateAll(columns =>
+            columns.map(column => column.children.length));
+          assert.deepEqual(heights, Array(candidate).fill(stage));
+        }
         const playSlot = await slotStyle(chosenTray.locator('.tile').first());
         assert.deepEqual(playSlot, previewSlot);
         await screenshot('before');
@@ -441,6 +446,10 @@ test('the board, retry, progression, offline play and preview isolation work in 
           const groups = await choice(wrong).locator('.choice-blocks > .column').evaluateAll(columns =>
             columns.map(column => column.querySelectorAll('.filled-slot').length));
           assert.deepEqual(groups, Array(wrong).fill(quotient));
+          assert.equal(await choice(wrong).locator('.tile:not(.extra-slot, .filled-slot)').count(),
+            Math.max(0, stage - quotient) * wrong);
+          assert.equal(await choice(wrong).locator('.extra-slot.filled-slot').count(),
+            Math.max(0, quotient - stage) * wrong);
           const wrongBounds = await choice(wrong).locator('.choice-blocks').boundingBox();
           assert.ok(wrongBounds.x >= 0 && wrongBounds.x + wrongBounds.width <= width &&
             wrongBounds.y >= 0 && wrongBounds.y + wrongBounds.height <= height);
@@ -452,7 +461,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           if (quotient > 9) {
             await status.filter({ hasText: 'ちょっと たりないね' }).waitFor({ state: 'hidden' });
             assert.equal(await visibleSupply.count(), stage * answer);
-            assert.equal(await choice(wrong).locator('.choice-blocks .tile').count(), wrong);
+            assert.equal(await choice(wrong).locator('.choice-blocks .tile').count(), stage * wrong);
           }
           assert.equal(await equation.locator('.unknown').textContent(), '?');
         }
