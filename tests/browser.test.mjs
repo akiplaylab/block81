@@ -309,7 +309,9 @@ test('the board, retry, progression, offline play and preview isolation work in 
   });
 
   await t.test('division distributes blocks, retries in every answer method, and keeps its own history', async () => {
-    let tenBlockPool;
+    const tenBlockPool = [2, 2, 2, 2, 1, 1];
+    const columnHeights = pool => pool.locator(':scope > .column').evaluateAll(columns =>
+      columns.map(column => column.children.length));
     for (const { width, height, stage, answer, reducedMotion } of [
       { width: 320, height: 568, stage: 2, answer: 5, reducedMotion: 'no-preference' },
       { width: 320, height: 568, stage: 3, answer: 9, reducedMotion: 'no-preference' },
@@ -411,22 +413,19 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await page.locator('.operations label').filter({ hasText: 'わりざん' }).click();
         assert.deepEqual(await page.locator('.method-preview > span:first-child').allTextContents(),
           Array(3).fill('10 ÷ ? = 2'));
-        assert.equal(await page.locator('.preview-board.division-supply .tile').count(), 10);
+        assert.deepEqual(await columnHeights(page.locator('.preview-board.division-supply')), tenBlockPool);
         assert.equal(await page.locator('.preview-blocks.division-slots .tile').count(), 15);
         const previewSlot = await slotStyle(page.locator('.preview-blocks.division-slots .tile').first());
         assert.match(previewSlot.rim, /inset/);
         await close.click();
         assert.equal(await page.locator('.home .equation').textContent(), '10 ÷ ? = 2');
-        assert.equal(await page.locator('.brand-blocks.division-supply .tile').count(), 10);
+        assert.deepEqual(await columnHeights(page.locator('.brand-blocks.division-supply')), tenBlockPool);
         await page.reload();
         assert.equal(await page.locator('.home .equation').textContent(), '10 ÷ ? = 2');
         await startStage(page, stage);
         assert.equal(await equation.textContent(), `${stage * answer} ÷ ? = ${stage}`);
         if (stage * answer === 10) {
-          const shape = await board.locator(':scope > .column').evaluateAll(columns =>
-            columns.map(column => column.children.length));
-          if (tenBlockPool) assert.deepEqual(shape, tenBlockPool);
-          else tenBlockPool = shape;
+          assert.deepEqual(await columnHeights(board), tenBlockPool);
         }
         await gear.click();
         assert.equal(await page.locator('.operation-settings').isVisible(), false);
