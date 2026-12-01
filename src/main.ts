@@ -408,8 +408,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
         const centerRow = (Math.ceil(product / poolWidth) - Math.ceil(remainder / poolWidth)) / 2;
         remaining.forEach((tile, index) => {
           const row = Math.floor(index / poolWidth);
-          const rowWidth = Math.min(poolWidth, remainder - row * poolWidth);
-          const column = index % poolWidth + (poolWidth - rowWidth) / 2;
+          const column = index % poolWidth;
           tile.style.setProperty('--remainder-x', String(column - (count + index) % poolWidth));
           tile.style.setProperty('--remainder-y', String(centerRow + row - Math.floor((count + index) / poolWidth)));
         });

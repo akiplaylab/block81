@@ -322,6 +322,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       { width: 320, height: 568, stage: 9, answer: 1, reducedMotion: 'reduce' },
       { width: 768, height: 1024, stage: 1, answer: 1, reducedMotion: 'reduce' },
       { width: 320, height: 568, stage: 2, answer: 6, reducedMotion: 'reduce', wrongChoices: [3, 8] },
+      { width: 320, height: 568, stage: 2, answer: 7, reducedMotion: 'no-preference', wrongChoices: [3, 8] },
       { width: 375, height: 812, stage: 5, answer: 5, reducedMotion: 'no-preference', wrongChoices: [4, 6] },
       { width: 812, height: 375, stage: 4, answer: 6, reducedMotion: 'reduce', wrongChoices: [3, 8] },
     ]) {
@@ -468,7 +469,9 @@ test('the board, retry, progression, offline play and preview isolation work in 
             const { x, y, width } = tile.getBoundingClientRect();
             return { x, y, width, outline: getComputedStyle(tile).outlineStyle };
           }));
-          const boardBounds = await board.boundingBox();
+          const leftEdge = await board.locator(':scope > .column').first().evaluate(column =>
+            column.getBoundingClientRect().left);
+          const poolWidth = await board.locator(':scope > .column').count();
           assert.ok(packed.every(tile => tile.outline === 'none'));
           const rows = [];
           for (const tile of packed) {
@@ -476,15 +479,16 @@ test('the board, retry, progression, offline play and preview isolation work in 
             if (row) row.push(tile);
             else rows.push([tile]);
           }
+          rows.sort((a, b) => a[0].y - b[0].y);
+          assert.deepEqual(rows.map(tiles => tiles.length),
+            Array.from({ length: Math.ceil(remainder / poolWidth) }, (_, row) =>
+              Math.min(poolWidth, remainder - row * poolWidth)));
           for (const tiles of rows) {
             tiles.sort((a, b) => a.x - b.x);
-            assert.ok(Math.abs((tiles[0].x + tiles.at(-1).x + tiles.at(-1).width) / 2 -
-              (boardBounds.x + boardBounds.width / 2)) < 1, `${stage * answer} ÷ ${wrong} at ${width} × ${height}: ${JSON.stringify(packed)}`);
+            assert.ok(Math.abs(tiles[0].x - leftEdge) < 1);
             assert.ok(tiles.slice(1).every((tile, index) =>
               Math.abs(tile.x - tiles[index].x - tile.width - supplyGap) < 1));
           }
-          assert.equal(rows.length,
-            Math.ceil(remainder / await board.locator(':scope > .column').count()));
           const backdrop = await trial.evaluate((element, stage) => {
             const style = getComputedStyle(element, '::before');
             const cells = [...element.querySelectorAll('.tile:not(.extra-slot)')].map(tile => tile.getBoundingClientRect());
