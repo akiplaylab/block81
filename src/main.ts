@@ -241,7 +241,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       <button type="button" class="next primary" hidden>つぎへ</button>
       <div class="choices" aria-label="こたえ">
         ${choices.map(choice => `<button type="button" class="choice" data-choice="${choice}" aria-label="${choiceLabel(choice)}">
-          <strong>${choice}</strong><span class="choice-blocks${division ? ' division-slots blue-blocks' : ' solid'}" aria-hidden="true">${blocks(division ? 1 : stage, choice)}</span>
+          <strong>${choice}</strong><span class="choice-blocks${division ? ' division-slots blue-blocks' : ' solid'}" aria-hidden="true">${blocks(stage, choice)}</span>
         </button>`).join('')}
       </div>
       <div class="keypad" role="group" aria-label="すうじキー" hidden>
@@ -349,17 +349,17 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
     const columns = [...tray.querySelectorAll<HTMLElement>(':scope > .column')];
     const supply = [...board.querySelectorAll<HTMLElement>(':scope > .column')];
     const { quotient, remainder } = divideBlocks(product, choice);
-    const size = Math.max(1, quotient);
+    const extraRows = Math.max(0, quotient - stage);
     const count = product - remainder;
     if (quotient > 9) {
-      const width = Math.ceil(Math.sqrt(quotient));
+      const width = Math.ceil(Math.sqrt(extraRows));
       tray.style.setProperty('--tray-width', String(width));
       tray.style.setProperty('--tray-cells', String(width * choice));
       button.classList.add('expanded-trial');
       choicesPanel.classList.add('expanded-tray');
     }
     for (const column of columns) {
-      column.insertAdjacentHTML('beforeend', '<span class="tile"></span>'.repeat(size - 1));
+      column.insertAdjacentHTML('beforeend', '<span class="tile extra-slot"></span>'.repeat(extraRows));
     }
     const roundBudget = Math.min(400, 1650 / Math.max(1, quotient));
     const roundBreak = Math.min(34, roundBudget * .18);
@@ -437,7 +437,7 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
         tray.style.removeProperty('--tray-cells');
         button.classList.remove('expanded-trial');
         choicesPanel.classList.remove('expanded-tray');
-        tray.innerHTML = blocks(1, choice);
+        tray.innerHTML = blocks(stage, choice);
         button.setAttribute('aria-label', choiceLabel(choice));
         board.setAttribute('aria-label', `${product} こ の ブロック`);
       },
