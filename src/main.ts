@@ -395,14 +395,19 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
         }));
       },
       showTrial() {
+        tray.style.setProperty('--template-rows', String(stage));
+        button.classList.add('division-trial');
+        board.classList.toggle('division-remainder', remainder > 0);
         for (const column of columns) {
           const label = document.createElement('span');
           label.className = 'trial-quotient';
           label.textContent = String(quotient);
           column.append(label);
         }
-        button.setAttribute('aria-label', `${choiceLabel(choice)}、${quotient} こずつ`);
+        const description = `${choiceLabel(choice)}に わけると ${quotient} こずつ。みほんは ${stage} こずつ。のこり ${remainder} こ。`;
+        button.setAttribute('aria-label', description);
         board.setAttribute('aria-label', `${remainder} こ のこり`);
+        return description;
       },
       async complete(soundAnswer: number) {
         if (!reduced.matches) {
@@ -435,10 +440,12 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
       },
       clear() {
         transfers.forEach(({ source }) => { source.style.visibility = ''; });
+        tray.style.removeProperty('--template-rows');
         tray.style.removeProperty('--tray-width');
         tray.style.removeProperty('--tray-cells');
-        button.classList.remove('expanded-trial');
+        button.classList.remove('expanded-trial', 'division-trial');
         choicesPanel.classList.remove('expanded-tray');
+        board.classList.remove('division-remainder');
         tray.innerHTML = blocks(stage, choice);
         button.setAttribute('aria-label', choiceLabel(choice));
         board.setAttribute('aria-label', `${product} こ の ブロック`);
@@ -585,8 +592,8 @@ function renderQuestion(selectedStage: Factor, operation: Operation) {
     }
 
     placement?.placed?.classList.add('trial');
-    distribution?.showTrial();
-    status.textContent = result === 'short' ? 'ちょっと たりないね' : 'ちょっと おおいね';
+    status.textContent = distribution?.showTrial() ??
+      (result === 'short' ? 'ちょっと たりないね' : 'ちょっと おおいね');
     audio.playWrongAnswer(soundAnswer);
     const shake = reduced.matches ? undefined : button.animate([
       { translate: '0' }, { translate: '-5px' }, { translate: '5px' },
