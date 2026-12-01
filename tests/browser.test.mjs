@@ -312,7 +312,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
     const tenBlockPool = [2, 2, 2, 2, 1, 1];
     const columnHeights = pool => pool.locator(':scope > .column').evaluateAll(columns =>
       columns.map(column => column.children.length));
-    for (const { width, height, stage, answer, reducedMotion } of [
+    for (const { width, height, stage, answer, reducedMotion, wrongChoices } of [
       { width: 320, height: 568, stage: 2, answer: 5, reducedMotion: 'no-preference' },
       { width: 320, height: 568, stage: 3, answer: 9, reducedMotion: 'no-preference' },
       { width: 320, height: 568, stage: 5, answer: 2, reducedMotion: 'reduce' },
@@ -321,11 +321,15 @@ test('the board, retry, progression, offline play and preview isolation work in 
       { width: 768, height: 1024, stage: 1, answer: 5, reducedMotion: 'no-preference' },
       { width: 320, height: 568, stage: 9, answer: 1, reducedMotion: 'reduce' },
       { width: 768, height: 1024, stage: 1, answer: 1, reducedMotion: 'reduce' },
+      { width: 320, height: 568, stage: 2, answer: 6, reducedMotion: 'reduce', wrongChoices: [3, 8] },
+      { width: 320, height: 568, stage: 2, answer: 7, reducedMotion: 'no-preference', wrongChoices: [3, 8] },
+      { width: 375, height: 812, stage: 5, answer: 5, reducedMotion: 'no-preference', wrongChoices: [4, 6] },
+      { width: 812, height: 375, stage: 4, answer: 6, reducedMotion: 'reduce', wrongChoices: [3, 8] },
     ]) {
       const context = await browser.newContext({ viewport: { width, height }, reducedMotion });
       try {
-        const wrongChoices = answer === 2 ? [1, 5] : answer === 9 ? [1, 3]
-          : [answer === 5 ? 4 : 2, answer === 5 ? 6 : 3];
+        const retryChoices = wrongChoices ?? (answer === 2 ? [1, 5] : answer === 9 ? [1, 3]
+          : [answer === 5 ? 4 : 2, answer === 5 ? 6 : 3]);
         await context.addInitScript(({ answer, wrongChoices }) => {
           const first = (answer - .5) / 9;
           const pool = Array.from({ length: 9 }, (_, index) => index + 1).filter(value => value !== answer);
@@ -337,7 +341,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           });
           let call = 0;
           Math.random = () => [first, ...next][call++ % 3];
-        }, { answer, wrongChoices });
+        }, { answer, wrongChoices: retryChoices });
         const page = await context.newPage();
         const gear = page.locator('#settings-open');
         const close = page.locator('#settings-close');
@@ -399,6 +403,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
           }
         };
         const visibleSupply = board.locator(':scope > .column > .tile:visible');
+        const supplyPositions = () => visibleSupply.evaluateAll(tiles =>
+          tiles.map(tile => { const { x, y } = tile.getBoundingClientRect(); return [x, y]; }));
         const slotStyle = slot => slot.evaluate(element => ({
           fill: getComputedStyle(element).backgroundColor,
           rim: getComputedStyle(element).boxShadow,
@@ -433,23 +439,74 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const chosenTray = choice(answer).locator('.choice-blocks');
         const equationBefore = await equation.boundingBox();
         assert.equal(await chosenTray.locator(':scope > .column').count(), answer);
-        for (const candidate of [answer, ...wrongChoices]) {
+        for (const candidate of [answer, ...retryChoices]) {
           const heights = await choice(candidate).locator('.choice-blocks > .column').evaluateAll(columns =>
             columns.map(column => column.children.length));
           assert.deepEqual(heights, Array(candidate).fill(stage));
         }
         const playSlot = await slotStyle(chosenTray.locator('.tile').first());
         assert.deepEqual(playSlot, previewSlot);
+        const initialSupply = await supplyPositions();
+        const supplyGap = await board.evaluate(element => Number.parseFloat(getComputedStyle(element).columnGap));
         await screenshot('before');
 
-        for (const wrong of wrongChoices) {
+        for (const wrong of retryChoices) {
           await choice(wrong).click();
-          await status.filter({ hasText: wrong < answer ? 'ちょっと たりないね' : 'ちょっと おおいね' }).waitFor();
           const quotient = Math.floor(stage * answer / wrong);
           const filled = quotient * wrong;
-          assert.equal(await visibleSupply.count(), stage * answer - filled);
+          const remainder = stage * answer - filled;
+          const description = `${wrong} れつに わけると ${quotient} こずつ。みほんは ${stage} こずつ。のこり ${remainder} こ。`;
+          const trial = choice(wrong).locator('.choice-blocks');
+          await status.filter({ hasText: description }).waitFor();
+          assert.equal(await status.evaluate(element => getComputedStyle(element).clipPath), 'inset(50%)');
+          assert.equal(await choice(wrong).getAttribute('aria-label'), description);
+          assert.equal(await board.getAttribute('aria-label'), `${remainder} こ のこり`);
+          assert.equal(await visibleSupply.count(), remainder);
+          await board.evaluate(async element => {
+            await Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished));
+          });
+          const packed = await visibleSupply.evaluateAll(tiles => tiles.map(tile => {
+            const { x, y, width } = tile.getBoundingClientRect();
+            return { x, y, width, outline: getComputedStyle(tile).outlineStyle };
+          }));
+          const leftEdge = await board.locator(':scope > .column').first().evaluate(column =>
+            column.getBoundingClientRect().left);
+          const poolWidth = await board.locator(':scope > .column').count();
+          assert.ok(packed.every(tile => tile.outline === 'none'));
+          const rows = [];
+          for (const tile of packed) {
+            const row = rows.find(tiles => Math.abs(tile.y - tiles[0].y) < 1);
+            if (row) row.push(tile);
+            else rows.push([tile]);
+          }
+          rows.sort((a, b) => a[0].y - b[0].y);
+          assert.deepEqual(rows.map(tiles => tiles.length),
+            Array.from({ length: Math.ceil(remainder / poolWidth) }, (_, row) =>
+              Math.min(poolWidth, remainder - row * poolWidth)));
+          for (const tiles of rows) {
+            tiles.sort((a, b) => a.x - b.x);
+            assert.ok(Math.abs(tiles[0].x - leftEdge) < 1);
+            assert.ok(tiles.slice(1).every((tile, index) =>
+              Math.abs(tile.x - tiles[index].x - tile.width - supplyGap) < 1));
+          }
+          const backdrop = await trial.evaluate((element, stage) => {
+            const style = getComputedStyle(element, '::before');
+            const cells = [...element.querySelectorAll('.tile:not(.extra-slot)')].map(tile => tile.getBoundingClientRect());
+            return {
+              color: style.backgroundColor,
+              border: style.borderTopStyle,
+              height: Number.parseFloat(style.height),
+              width: Number.parseFloat(style.width),
+              templateHeight: cells[stage - 1].bottom - cells[0].top,
+              templateWidth: cells.at(-1).right - cells[0].left,
+            };
+          }, stage);
+          assert.equal(backdrop.color, 'rgb(214, 234, 255)');
+          assert.equal(backdrop.border, 'none');
+          assert.ok(Math.abs(backdrop.height - backdrop.templateHeight) < 1);
+          assert.ok(Math.abs(backdrop.width - backdrop.templateWidth) < 1);
           assert.equal(await choice(wrong).locator('.filled-slot > .division-piece').count(), filled);
-          assert.deepEqual(await choice(wrong).locator('.trial-quotient').allTextContents(), Array(wrong).fill(String(quotient)));
+          assert.equal((await choice(wrong).textContent()).trim(), String(wrong));
           const groups = await choice(wrong).locator('.choice-blocks > .column').evaluateAll(columns =>
             columns.map(column => column.querySelectorAll('.filled-slot').length));
           assert.deepEqual(groups, Array(wrong).fill(quotient));
@@ -457,7 +514,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
             Math.max(0, stage - quotient) * wrong);
           assert.equal(await choice(wrong).locator('.extra-slot.filled-slot').count(),
             Math.max(0, quotient - stage) * wrong);
-          const wrongBounds = await choice(wrong).locator('.choice-blocks').boundingBox();
+          const wrongBounds = await trial.boundingBox();
           assert.ok(wrongBounds.x >= 0 && wrongBounds.x + wrongBounds.width <= width &&
             wrongBounds.y >= 0 && wrongBounds.y + wrongBounds.height <= height);
           if (representative) {
@@ -465,10 +522,15 @@ test('the board, retry, progression, offline play and preview isolation work in 
             await page.evaluate(() => { window.divisionMotion.flights = []; });
             await screenshot(`answer-${wrong}`);
           }
-          if (quotient > 9) {
-            await status.filter({ hasText: 'ちょっと たりないね' }).waitFor({ state: 'hidden' });
+          const retryBounds = await choice(answer).boundingBox();
+          assert.ok(retryBounds && retryBounds.x >= 0 && retryBounds.x + retryBounds.width <= width &&
+            retryBounds.y >= 0 && retryBounds.y + retryBounds.height <= height);
+          if (quotient > 9 && width !== 320) {
+            await page.locator('.division-trial').waitFor({ state: 'detached' });
             assert.equal(await visibleSupply.count(), stage * answer);
             assert.equal(await choice(wrong).locator('.choice-blocks .tile').count(), stage * wrong);
+            assert.equal(await page.locator('.division-trial, .division-remainder, .expanded-tray').count(), 0);
+            assert.equal(await status.textContent(), '');
           }
           assert.equal(await equation.locator('.unknown').textContent(), '?');
         }
@@ -479,9 +541,10 @@ test('the board, retry, progression, offline play and preview isolation work in 
         let originBounds;
         let slotBounds;
         if (representative) {
-          await status.filter({ hasText: 'ちょっと おおいね' }).waitFor({ state: 'hidden' });
+          await page.locator('.division-trial').waitFor({ state: 'detached' });
           assert.equal(await page.locator('.filled-slot').count(), 0);
           assert.equal(await visibleSupply.count(), 10);
+          assert.deepEqual(await supplyPositions(), initialSupply);
           await page.evaluate(() => { window.divisionMotion.hold = true; });
         }
         await choice(answer).click();
@@ -558,7 +621,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         const [completion] = await history();
         assert.deepEqual([completion.operation, completion.first, completion.divisor, completion.quotient],
           ['division', stage * answer, answer, stage]);
-        assert.deepEqual(completion.attempts, [...wrongChoices, answer].map(selected => ({ selected, correct: selected === answer })));
+        assert.deepEqual(completion.attempts, [...retryChoices, answer].map(selected => ({ selected, correct: selected === answer })));
         await screenshot('completion');
 
         for (const method of ['choices', 'input']) {
@@ -568,8 +631,8 @@ test('the board, retry, progression, offline play and preview isolation work in 
           await close.click();
           assert.equal(await board.isVisible(), false);
           const submit = async number => method === 'input' ? page.keyboard.press(String(number)) : choice(number).click();
-          await submit(wrongChoices[0]);
-          await status.filter({ hasText: wrongChoices[0] < answer ? 'ちょっと たりないね' : 'ちょっと おおいね' }).waitFor();
+          await submit(retryChoices[0]);
+          await status.filter({ hasText: retryChoices[0] < answer ? 'ちょっと たりないね' : 'ちょっと おおいね' }).waitFor();
           await submit(answer);
           await next.waitFor();
           assert.equal(await equation.locator('.unknown').textContent(), String(answer));
@@ -588,6 +651,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           await close.click();
           await board.waitFor({ state: 'hidden' });
           assert.equal(await page.locator('.filled-slot').count(), 0);
+          assert.equal(await page.locator('.division-trial, .division-remainder').count(), 0);
           await gear.click();
           await page.locator('[name="answer-method"][value="blocks"]').check();
           await close.click();
