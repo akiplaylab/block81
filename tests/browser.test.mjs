@@ -322,6 +322,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
       { width: 320, height: 568, stage: 5, answer: 2, reducedMotion: 'reduce' },
       { width: 568, height: 320, stage: 9, answer: 9, reducedMotion: 'no-preference' },
       { width: 320, height: 568, stage: 9, answer: 9, reducedMotion: 'no-preference' },
+      { width: 375, height: 812, stage: 6, answer: 7, reducedMotion: 'reduce' },
       { width: 768, height: 1024, stage: 1, answer: 5, reducedMotion: 'no-preference' },
       { width: 320, height: 568, stage: 9, answer: 1, reducedMotion: 'reduce' },
       { width: 320, height: 568, stage: 1, answer: 1, reducedMotion: 'reduce' },
@@ -412,7 +413,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
           tiles.map(tile => { const { x, y } = tile.getBoundingClientRect(); return [x, y]; }));
         const slotStyle = slot => slot.evaluate(element => ({
           fill: getComputedStyle(element).backgroundColor,
-          rim: getComputedStyle(element).boxShadow,
+          rim: getComputedStyle(element).boxShadow.split(/, (?=rgba?\()/),
         }));
         const distribution = (columns, count) => Array.from({ length: count }, (_, index) =>
           [Math.floor(index / columns), index % columns]);
@@ -427,7 +428,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.deepEqual(await columnHeights(page.locator('.preview-board.division-supply')), tenBlockPool);
         assert.equal(await page.locator('.preview-blocks.division-slots .tile').count(), 15);
         const previewSlot = await slotStyle(page.locator('.preview-blocks.division-slots .tile').first());
-        assert.match(previewSlot.rim, /inset/);
+        assert.equal(previewSlot.fill, 'rgb(214, 234, 255)');
         await close.click();
         assert.equal(await page.locator('.home .equation').textContent(), '10 ÷ ? = 2');
         assert.deepEqual(await columnHeights(page.locator('.brand-blocks.division-supply')), tenBlockPool);
@@ -449,8 +450,18 @@ test('the board, retry, progression, offline play and preview isolation work in 
             columns.map(column => column.children.length));
           assert.deepEqual(heights, Array(candidate).fill(stage));
         }
-        const playSlot = await slotStyle(chosenTray.locator('.tile').first());
-        assert.deepEqual(playSlot, previewSlot);
+        const firstColumnSlots = chosenTray.locator('.column').first().locator('.tile');
+        const playSlot = await slotStyle(firstColumnSlots.first());
+        assert.equal(playSlot.fill, previewSlot.fill);
+        assert.deepEqual(playSlot.rim.slice(0, 3), previewSlot.rim.slice(0, 3));
+        assert.match(playSlot.rim[2], /^rgb\(80, 120, 159\)/);
+        if (stage > 1) {
+          const secondSlot = await slotStyle(firstColumnSlots.nth(1));
+          assert.deepEqual(secondSlot.rim.slice(0, 2), playSlot.rim.slice(0, 2));
+          assert.match(secondSlot.rim[2], /^rgba\(80, 120, 159, 0\.25/);
+        }
+        const lastSlot = await slotStyle(firstColumnSlots.last());
+        assert.match(lastSlot.rim[3], /^rgb\(80, 120, 159\)/);
         const initialSupply = await supplyPositions();
         assert.deepEqual(await blockColors(visibleSupply), Array(stage * answer).fill(blue));
         const supplyGap = await board.evaluate(element => Number.parseFloat(getComputedStyle(element).columnGap));
