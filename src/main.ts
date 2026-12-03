@@ -11,11 +11,11 @@ let correct = 0;
 let screen = 0;
 let reflectAnswerMethod: (() => void) | undefined;
 let handleAnswerKey: ((event: KeyboardEvent) => void) | undefined;
-const audio: ReturnType<typeof initializeAudio> = initializeAudio(() => settings.soundEnabled);
-const settings = initializeSettings(base, audio.settingsChanged, () => reflectAnswerMethod?.(), () => {
+const settings = initializeSettings(base, enabled => audio.settingsChanged(enabled), () => reflectAnswerMethod?.(), () => {
   renderSettingsBlocks();
   renderHome();
 });
+const audio = initializeAudio(() => settings.soundEnabled);
 const stagePicker = document.querySelector<HTMLDialogElement>('#stage-picker')!;
 let selectedStage: Factor = 2;
 const stageButtons = factors.map(stage => {
