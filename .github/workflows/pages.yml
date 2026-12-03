@@ -11,7 +11,12 @@ on:
 permissions: {}
 
 concurrency:
-  group: github-pages
+  group: >-
+    ${{ (github.event_name != 'workflow_run' ||
+         (github.event.workflow_run.event == 'pull_request' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.head_repository.id == github.event.repository.id))
+        && 'github-pages' || format('ignored-pages-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
