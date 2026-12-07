@@ -5,6 +5,7 @@ if (!/^[1-9]\d*$/.test(number ?? '') || (sha !== undefined && !/^[0-9a-f]{7,40}$
   throw new Error('Usage: npm run build:preview <PR number> [commit SHA]');
 }
 
+process.env.BLOCK81_PREVIEW_SHA = sha ?? '';
 process.env.BLOCK81_PREVIEW_LABEL = sha
   ? `PR #${number} · ${sha.slice(0, 7)}`
   : `PR #${number} · ローカルビルド`;
