@@ -1,4 +1,4 @@
-@akiplaylab/web-common v0.1.0
+@akiplaylab/web-common v0.2.0
 https://github.com/akiplaylab/web-common
 
 MIT License

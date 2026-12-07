@@ -1,4 +1,4 @@
-import { AudioLifecycle } from '@akiplaylab/web-common';
+import { AudioLifecycle } from '@akiplaylab/web-common/audio';
 
 const columnNotes = [60, 62, 64, 67, 69, 72, 74, 76, 79];
 export const columnAudioLeadMs = 32;
