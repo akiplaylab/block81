@@ -92,7 +92,9 @@ jobs:
           npm run build:preview "$PR_NUMBER" "$PR_SHA"
           directory="preview/block81/test/pr-$PR_NUMBER"
           grep -Fq 'name="robots" content="noindex"' "$directory/index.html"
+          test "$(git rev-parse HEAD)" = "$PR_SHA"
           grep -Fq "TEST · PR #$PR_NUMBER · ${PR_SHA:0:7}" "$directory/index.html"
+          grep -Fq "バージョン ${PR_SHA:0:7}" "$directory/index.html"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: pr-${{ matrix.preview.number }}-${{ matrix.preview.sha }}
@@ -117,7 +119,12 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm test
-      - run: npm run build
+      - env:
+          VITE_BUILD_SHA: ${{ needs.select.outputs.main-sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$VITE_BUILD_SHA"
+          npm run build
+          grep -Fq "バージョン ${VITE_BUILD_SHA:0:7}" dist/index.html
       - if: needs.preview.result != 'skipped'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:

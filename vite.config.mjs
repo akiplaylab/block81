@@ -34,5 +34,12 @@ export default defineConfig(({ mode }) => ({
       await writeFile(join(directory, 'sw.js'),
         `const files = ${manifest};\nconst version = ${JSON.stringify(version)};\n${worker}`);
     },
+  }, {
+    name: 'build-version',
+    transformIndexHtml(html) {
+      const sha = (mode === 'pages-test' ? process.env.BLOCK81_PREVIEW_SHA : process.env.VITE_BUILD_SHA) ?? '';
+      const version = /^[0-9a-f]{7,40}$/.test(sha) ? `バージョン ${sha.slice(0, 7)}` : 'ローカルビルド';
+      return html.replace('id="build-version">ローカルビルド<', `id="build-version">${version}<`);
+    },
   }],
 }));
