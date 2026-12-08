@@ -205,19 +205,6 @@ header {
   font-variant-numeric: tabular-nums;
 }
 
-.test-banner {
-  position: fixed;
-  z-index: 10;
-  right: max(0.5rem, env(safe-area-inset-right));
-  bottom: max(0.5rem, env(safe-area-inset-bottom));
-  padding: 0.2rem 0.45rem;
-  border-radius: 0.35rem;
-  background: #fff;
-  color: #334155;
-  font: 600 0.7rem / 1.4 system-ui, sans-serif;
-  pointer-events: none;
-}
-
 .placed { position: absolute; top: var(--board-padding); left: var(--board-padding); transform-origin: top left; z-index: 2; }
 .merging .placed {
   right: var(--board-padding);
@@ -486,13 +473,13 @@ main { position: relative; }
 .offline-ready svg { flex: none; }
 
 .build-version {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
   margin: 4px 0 0;
   font-size: .8rem;
+  text-align: center;
 }
+
+.build-version span,
+.build-version a { white-space: nowrap; }
 
 .build-version a {
   display: inline-flex;

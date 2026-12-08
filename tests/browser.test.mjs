@@ -58,7 +58,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
             return response.end('incomplete');
           }
           if (mount === previewPaths[0] && path === 'index.html' && updatedPreview) {
-            return response.end(data.toString().replace('1234567', 'fedcba9'));
+            return response.end(data.toString().replaceAll('1234567', 'fedcba9'));
           }
           response.end(data);
           return;
@@ -80,6 +80,43 @@ test('the board, retry, progression, offline play and preview isolation work in 
     await page.locator('#settings-open').click();
     await page.locator('#offline-ready').waitFor();
     await page.locator('#settings-close').click();
+  }
+
+  async function checkBuildVersion(page, version, label = '', offline = false) {
+    assert.equal(await page.locator('.test-banner').count(), 0);
+    await page.locator('#settings-open').click();
+    const settings = page.locator('#settings');
+    const footer = settings.locator('> :last-child.build-version');
+    await footer.scrollIntoViewIfNeeded();
+    assert.ok(await settings.evaluate(dialog => dialog.scrollTop > 0));
+    assert.equal(await footer.locator('#build-version').textContent(), version);
+    assert.equal(await footer.locator('a').getAttribute('href'), 'https://akiplaylab.github.io/privacy/');
+    const preview = footer.locator('#preview-revision');
+    if (label) {
+      assert.equal(await preview.textContent(), label);
+      assert.equal(await preview.getAttribute('data-preview-revision'), `${label} · ${version.replace('バージョン ', '')}`);
+      assert.equal(await footer.locator('#offline-test').isVisible(), offline);
+    } else {
+      assert.equal(await preview.count(), 0);
+      assert.equal(await footer.locator('#offline-test').count(), 0);
+    }
+    const viewport = page.viewportSize();
+    for (const width of [viewport.width, 375]) {
+      await page.setViewportSize({ ...viewport, width });
+      const layout = await footer.evaluate(footer => {
+        return Array.from(footer.querySelectorAll('#build-version, a, #preview-revision, #offline-test:not([hidden])'), item => {
+          const range = document.createRange();
+          range.selectNodeContents(item);
+          return Array.from(range.getClientRects(), rect => rect.top);
+        });
+      });
+      assert.ok(layout.every(lines => lines.length === 1), `Version footer items stay on one line at ${width}px`);
+      assert.equal(layout[0][0], layout[1][0], `Version and privacy share the first line at ${width}px`);
+      if (label) assert.ok(layout[2][0] > layout[0][0], `Preview label starts a second line at ${width}px`);
+    }
+    await page.setViewportSize(viewport);
+    await page.locator('#settings-close').click();
+    await settings.waitFor({ state: 'hidden' });
   }
 
   await t.test('the stage picker remembers only stages started from the dialog', async () => {
@@ -1463,13 +1500,14 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await preview.goto(origin + previewPaths[0]);
         await preview.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.includes('/test/pr-3/'));
         assert.equal(await preview.locator('.score').count(), 0);
-        assert.match(await preview.locator('.test-banner').innerText(), /^TEST · PR #3 · 1234567$/);
-        assert.equal(await preview.locator('.test-banner').evaluate(badge => getComputedStyle(badge).position), 'fixed');
-        assert.equal(await preview.locator('.test-banner').evaluate(badge => getComputedStyle(badge).pointerEvents), 'none');
+        await checkBuildVersion(preview, 'バージョン 1234567', 'TEST · PR #3');
         assert.equal(await preview.locator('meta[name="robots"]').getAttribute('content'), 'noindex');
         assert.equal(await page.locator('.test-banner, meta[name="robots"]').count(), 0);
+        await checkBuildVersion(page, process.env.VITE_BUILD_SHA
+          ? `バージョン ${process.env.VITE_BUILD_SHA.slice(0, 7)}` : 'ローカルビルド');
         await preview.evaluate(key => localStorage.setItem(key, '7'), 'block81:/block81/test/pr-3/:correct');
         await startStage(preview, 3);
+        assert.equal(await preview.locator('.test-banner').count(), 0);
         const previewProduct = Number(await preview.locator('.equation span').last().textContent());
         await preview.locator(`[data-choice="${previewProduct / 3}"]`).click();
         await preview.locator('.result').waitFor();
@@ -1482,7 +1520,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
         assert.equal(await otherPreview.locator('.score').count(), 0);
         assert.equal(await otherPreview.evaluate(() => localStorage.getItem('block81.test.pr-4.multiplication.stage3.history')), null);
         assert.equal(await otherPreview.evaluate(key => JSON.parse(localStorage.getItem(key)).length, historyKey), completedBeforeOffline + 1);
-        assert.match(await otherPreview.locator('.test-banner').innerText(), /^TEST · PR #4 · abcdef1$/);
+        await checkBuildVersion(otherPreview, 'バージョン abcdef1', 'TEST · PR #4');
         for (const path of paths) {
           const url = origin + path;
           const response = await context.request.get(url + 'manifest.webmanifest');
@@ -1500,16 +1538,20 @@ test('the board, retry, progression, offline play and preview isolation work in 
         await preview.reload();
         assert.equal(await preview.locator('.score').count(), 0);
         assert.equal(await preview.evaluate(() => localStorage.getItem('block81:/block81/test/pr-3/:correct')), '7');
-        assert.ok(await preview.locator('#offline-test').isVisible());
+        await checkBuildVersion(preview, 'バージョン 1234567', 'TEST · PR #3', true);
+        await startStage(preview, 3);
+        const offlineProduct = Number(await preview.locator('.equation span').last().textContent());
+        await preview.locator(`[data-choice="${offlineProduct / 3}"]`).click();
+        await preview.locator('.result').waitFor();
         await otherPreview.reload();
         assert.equal(await otherPreview.locator('.score').count(), 0);
-        assert.ok(await otherPreview.locator('#offline-test').isVisible());
+        await checkBuildVersion(otherPreview, 'バージョン abcdef1', 'TEST · PR #4', true);
         await page.reload();
         assert.equal(await score.count(), 0);
         await context.setOffline(false);
         updatedPreview = true;
         await preview.reload();
-        assert.match(await preview.locator('.test-banner').innerText(), /^TEST · PR #3 · 1234567$/);
+        await checkBuildVersion(preview, 'バージョン 1234567', 'TEST · PR #3');
         closedPreview = true;
         assert.equal((await preview.reload()).status(), 404);
       } finally {
