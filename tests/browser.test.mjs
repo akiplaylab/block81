@@ -58,7 +58,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
             return response.end('incomplete');
           }
           if (mount === previewPaths[0] && path === 'index.html' && updatedPreview) {
-            return response.end(data.toString().replace('1234567', 'fedcba9'));
+            return response.end(data.toString().replaceAll('1234567', 'fedcba9'));
           }
           response.end(data);
           return;
@@ -94,6 +94,7 @@ test('the board, retry, progression, offline play and preview isolation work in 
     const preview = footer.locator('#preview-revision');
     if (label) {
       assert.equal(await preview.textContent(), label);
+      assert.equal(await preview.getAttribute('data-preview-revision'), `${label} · ${version.replace('バージョン ', '')}`);
       assert.equal(await footer.locator('#offline-test').isVisible(), offline);
     } else {
       assert.equal(await preview.count(), 0);

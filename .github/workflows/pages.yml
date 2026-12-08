@@ -93,9 +93,14 @@ jobs:
           directory="preview/block81/test/pr-$PR_NUMBER"
           grep -Fq 'name="robots" content="noindex"' "$directory/index.html"
           test "$(git rev-parse HEAD)" = "$PR_SHA"
-          grep -F 'class="build-version"' "$directory/index.html" |
-            grep -F "id=\"build-version\">バージョン ${PR_SHA:0:7}</span>" |
-            grep -Fq "id=\"preview-revision\">TEST · PR #$PR_NUMBER</span>"
+          revision="TEST · PR #$PR_NUMBER · ${PR_SHA:0:7}"
+          if grep -Fq 'id="preview-revision"' "$directory/index.html"; then
+            grep -F 'class="build-version"' "$directory/index.html" |
+              grep -F "id=\"build-version\">バージョン ${PR_SHA:0:7}</span>" |
+              grep -Fq "id=\"preview-revision\" data-preview-revision=\"$revision\">TEST · PR #$PR_NUMBER</span>"
+          else
+            grep -Fq "<aside class=\"test-banner\">$revision<span" "$directory/index.html"
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: pr-${{ matrix.preview.number }}-${{ matrix.preview.sha }}
@@ -143,9 +148,14 @@ jobs:
                 continue
               fi
               grep -Fq 'name="robots" content="noindex"' "$artifact/index.html"
-              grep -F 'class="build-version"' "$artifact/index.html" |
-                grep -F "id=\"build-version\">バージョン ${sha:0:7}</span>" |
-                grep -Fq "id=\"preview-revision\">TEST · PR #$number</span>"
+              revision="TEST · PR #$number · ${sha:0:7}"
+              if grep -Fq 'id="preview-revision"' "$artifact/index.html"; then
+                grep -F 'class="build-version"' "$artifact/index.html" |
+                  grep -F "id=\"build-version\">バージョン ${sha:0:7}</span>" |
+                  grep -Fq "id=\"preview-revision\" data-preview-revision=\"$revision\">TEST · PR #$number</span>"
+              else
+                grep -Fq "<aside class=\"test-banner\">$revision<span" "$artifact/index.html"
+              fi
               mv -- "$artifact" "dist/test/pr-$number"
             done
           node scripts/pages-preview-index.mjs

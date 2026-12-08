@@ -27,11 +27,12 @@ export default defineConfig(({ mode }) => ({
     transformIndexHtml(html) {
       const preview = mode === 'pages-test';
       const sha = (preview ? process.env.BLOCK81_PREVIEW_SHA : process.env.VITE_BUILD_SHA) ?? '';
-      const version = /^[0-9a-f]{7,40}$/.test(sha) ? `バージョン ${sha.slice(0, 7)}` : 'ローカルビルド';
+      const revision = /^[0-9a-f]{7,40}$/.test(sha) ? sha.slice(0, 7) : '';
+      const version = revision ? `バージョン ${revision}` : 'ローカルビルド';
       const number = process.env.BLOCK81_PREVIEW_PR ?? '';
       const label = /^[1-9]\d*$/.test(number) ? `TEST · PR #${number}` : 'TEST';
       const previewLine = preview
-        ? `<br><span id="preview-revision">${label}</span><span id="offline-test" hidden> · オフライン保存版</span>`
+        ? `<br><span id="preview-revision" data-preview-revision="${label} · ${revision || 'ローカルビルド'}">${label}</span><span id="offline-test" hidden> · オフライン保存版</span>`
         : '';
       return {
         html: html.replace(/(<p class="build-version"><span id="build-version">)ローカルビルド(.*?)(<\/p>)/,
