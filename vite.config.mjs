@@ -8,18 +8,6 @@ export default defineConfig(({ mode }) => ({
   plugins: [{
     name: 'block81-offline',
     apply: 'build',
-    transformIndexHtml() {
-      if (mode !== 'pages-test') return;
-      return [
-        { tag: 'meta', attrs: { name: 'robots', content: 'noindex' }, injectTo: 'head' },
-        {
-          tag: 'aside',
-          attrs: { class: 'test-banner' },
-          children: `TEST · ${process.env.BLOCK81_PREVIEW_LABEL ?? 'ローカルビルド'}<span id="offline-test" hidden> · オフライン保存版</span>`,
-          injectTo: 'body-prepend',
-        },
-      ];
-    },
     async writeBundle(options) {
       const directory = resolve(options.dir);
       const paths = (await readdir(directory, { recursive: true, withFileTypes: true }))
@@ -37,9 +25,19 @@ export default defineConfig(({ mode }) => ({
   }, {
     name: 'build-version',
     transformIndexHtml(html) {
-      const sha = (mode === 'pages-test' ? process.env.BLOCK81_PREVIEW_SHA : process.env.VITE_BUILD_SHA) ?? '';
+      const preview = mode === 'pages-test';
+      const sha = (preview ? process.env.BLOCK81_PREVIEW_SHA : process.env.VITE_BUILD_SHA) ?? '';
       const version = /^[0-9a-f]{7,40}$/.test(sha) ? `バージョン ${sha.slice(0, 7)}` : 'ローカルビルド';
-      return html.replace('id="build-version">ローカルビルド<', `id="build-version">${version}<`);
+      const number = process.env.BLOCK81_PREVIEW_PR ?? '';
+      const label = /^[1-9]\d*$/.test(number) ? `TEST · PR #${number}` : 'TEST';
+      const previewLine = preview
+        ? `<br><span id="preview-revision">${label}</span><span id="offline-test" hidden> · オフライン保存版</span>`
+        : '';
+      return {
+        html: html.replace(/(<p class="build-version"><span id="build-version">)ローカルビルド(.*?)(<\/p>)/,
+          `$1${version}$2${previewLine}$3`),
+        tags: preview ? [{ tag: 'meta', attrs: { name: 'robots', content: 'noindex' }, injectTo: 'head' }] : [],
+      };
     },
   }],
 }));

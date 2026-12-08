@@ -93,8 +93,9 @@ jobs:
           directory="preview/block81/test/pr-$PR_NUMBER"
           grep -Fq 'name="robots" content="noindex"' "$directory/index.html"
           test "$(git rev-parse HEAD)" = "$PR_SHA"
-          grep -Fq "TEST · PR #$PR_NUMBER · ${PR_SHA:0:7}" "$directory/index.html"
-          grep -Fq "バージョン ${PR_SHA:0:7}" "$directory/index.html"
+          grep -F 'class="build-version"' "$directory/index.html" |
+            grep -F "id=\"build-version\">バージョン ${PR_SHA:0:7}</span>" |
+            grep -Fq "id=\"preview-revision\">TEST · PR #$PR_NUMBER</span>"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: pr-${{ matrix.preview.number }}-${{ matrix.preview.sha }}
@@ -142,7 +143,9 @@ jobs:
                 continue
               fi
               grep -Fq 'name="robots" content="noindex"' "$artifact/index.html"
-              grep -Fq "TEST · PR #$number · ${sha:0:7}" "$artifact/index.html"
+              grep -F 'class="build-version"' "$artifact/index.html" |
+                grep -F "id=\"build-version\">バージョン ${sha:0:7}</span>" |
+                grep -Fq "id=\"preview-revision\">TEST · PR #$number</span>"
               mv -- "$artifact" "dist/test/pr-$number"
             done
           node scripts/pages-preview-index.mjs
