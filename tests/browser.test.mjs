@@ -100,6 +100,21 @@ test('the board, retry, progression, offline play and preview isolation work in 
       assert.equal(await preview.count(), 0);
       assert.equal(await footer.locator('#offline-test').count(), 0);
     }
+    const viewport = page.viewportSize();
+    for (const width of [viewport.width, 375]) {
+      await page.setViewportSize({ ...viewport, width });
+      const layout = await footer.evaluate(footer => {
+        return Array.from(footer.querySelectorAll('#build-version, a, #preview-revision, #offline-test:not([hidden])'), item => {
+          const range = document.createRange();
+          range.selectNodeContents(item);
+          return Array.from(range.getClientRects(), rect => rect.top);
+        });
+      });
+      assert.ok(layout.every(lines => lines.length === 1), `Version footer items stay on one line at ${width}px`);
+      assert.equal(layout[0][0], layout[1][0], `Version and privacy share the first line at ${width}px`);
+      if (label) assert.ok(layout[2][0] > layout[0][0], `Preview label starts a second line at ${width}px`);
+    }
+    await page.setViewportSize(viewport);
     await page.locator('#settings-close').click();
     await settings.waitFor({ state: 'hidden' });
   }

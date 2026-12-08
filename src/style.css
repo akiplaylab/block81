@@ -473,13 +473,13 @@ main { position: relative; }
 .offline-ready svg { flex: none; }
 
 .build-version {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
   margin: 4px 0 0;
   font-size: .8rem;
+  text-align: center;
 }
+
+.build-version span,
+.build-version a { white-space: nowrap; }
 
 .build-version a {
   display: inline-flex;
